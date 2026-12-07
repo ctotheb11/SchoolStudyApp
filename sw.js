@@ -1,6 +1,6 @@
 /* Math Stars service worker: works offline, and picks up new versions on its own.
    Bump VERSION (and APP_VERSION in app.js) every time you publish a change. */
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const CACHE = "mathstars-" + VERSION;
 const FILES = [
   "./", "./index.html", "./questions.js", "./app.js", "./styles.css", "./manifest.webmanifest",

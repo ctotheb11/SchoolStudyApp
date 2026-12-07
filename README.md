@@ -17,14 +17,12 @@ It is built like our other phone apps: a plain HTML/CSS/JavaScript web app (PWA)
   - **STAAR Practice:** 20 questions spread across all four categories, with no answers shown until the end (like the real test) and a score for each category. The "select all that apply" questions mimic a STAAR online item type.
   - Telling time on a clock was replaced by time intervals: reading a clock to the minute is a Grade 2 TEKS, while Grade 3 covers elapsed time.
   - Note: Texas law (HB 8, 2025) replaces STAAR with three shorter beginning-, middle- and end-of-year tests starting in 2027–28. They still test the same TEKS, so this practice stays useful.
-- **Rewards:**
-  - Stars: 1 per first-try flashcard + 10 for finishing the daily review. 1 per correct test answer, +5 for 80% or more, +5 more for a perfect score. +10 bonus for doing both the review and a test in one day.
-  - 🔥 Daily streak with bonuses at 3, 7, 14 and 30 days.
-  - Sticker shop (24 stickers) and a sticker book.
-  - 15 badges (Perfect Score, Week Warrior, Times Table Champ, STAAR Ready, Math Explorer…).
-  - **Prizes set by a grown-up** (e.g. "Pick a family movie, 150 ⭐"). The child redeems them with stars and shows a grown-up.
+- **Stars (rewards):** the app tracks stars only. There are no stickers or badges; stars are saved up for in-person prizes.
+  - Daily review: +1 per first-try card, +10 for finishing. Tests: +1 per right answer, +5 for 80% or more, +5 more for 100%. Full STAAR Practice: +10. Review + a test on the same day: +10. Streak bonuses at 3, 7, 14 and 30 days.
+  - **My Stars** screen: balance, stars earned today, in the last 7 days and all-time, and a history of how each star was earned.
+  - **Cash-out prizes** (ice cream, a trip to the park…): in-person rewards with a star cost. The child taps **Cash out**, the stars are deducted, and they show a grown-up. Prizes can be added in the Grown-ups area; the family's list will be built in once it's decided.
 - **My Progress:** a times-table mastery grid, a 14-day calendar and recent test scores.
-- **Grown-ups area** (optional 4-digit PIN): name, decks, cards per day, test length, sound, prizes, backup and restore, version and update check.
+- **Grown-ups area** (optional 4-digit PIN): name, decks, cards per day, test length, sound, cash-out prizes and the history of prizes cashed out, backup and restore, version and update check.
 
 All data stays on the device (browser storage). There are no accounts and nothing is sent anywhere.
 

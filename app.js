@@ -3,7 +3,7 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.1.0";
+const APP_VERSION = "1.2.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
@@ -48,12 +48,8 @@ function defaultState() {
     cards: {},      // card id -> { box, due, right, wrong, last }
     days: {},       // "YYYY-MM-DD" -> { reviewed, newIntroduced, reviewDone, tests, goalDone }
     tests: [],      // { date, topic, score, total, secs }
-    badges: {},     // badge id -> date earned
-    stickers: [],   // emoji owned
-    prizes: [
-      { id: "p1", name: "Pick a family movie", cost: 150 },
-      { id: "p2", name: "Extra 20 minutes of play time", cost: 100 },
-    ],
+    log: [],        // star history: { d: date, r: reason, n: stars (negative = cashed out) }
+    prizes: [],     // in-person rewards to cash out: { id, name, cost }
     redemptions: [], // { date, name, cost }
     settings: {
       decks: { mul: true, div: true, add: false, sub: false },
@@ -73,6 +69,8 @@ function migrate(s) {
   s.settings = Object.assign({}, d.settings, s.settings);
   s.settings.decks = Object.assign({}, d.settings.decks, s.settings.decks);
   s.streak = Object.assign({}, d.streak, s.streak);
+  // v1.2: the two sample prizes from v1.0 are gone; real ones come from the family.
+  s.prizes = (s.prizes || []).filter((p) => !["p1", "p2"].includes(p.id));
   return s;
 }
 function load() {
@@ -91,11 +89,14 @@ function dayRec(ds = today()) {
   if (!S.days[ds]) S.days[ds] = { reviewed: 0, newIntroduced: 0, reviewDone: false, tests: 0, goalDone: false };
   return S.days[ds];
 }
-function addStars(n) {
+function addStars(n, reason) {
   if (n <= 0) return;
   S.stars += n;
   S.lifetimeStars += n;
+  S.log.push({ d: today(), r: reason, n });
+  if (S.log.length > 400) S.log = S.log.slice(-400);
 }
+const starsSince = (ds) => S.log.filter((e) => e.n > 0 && e.d >= ds).reduce((a, e) => a + e.n, 0);
 function currentStreak() {
   const t = today();
   if (S.streak.last === t || S.streak.last === addDays(t, -1)) return S.streak.count;
@@ -179,38 +180,6 @@ const cardBox = (id) => (S.cards[id] ? S.cards[id].box : 0);
 const masteredCount = (deck) => deckCards(deck).filter((c) => cardBox(c.id) >= MASTERED_BOX).length;
 
 /* ------------------------------------------------------------------ rewards */
-const STICKERS = [
-  ["🐶", "Puppy", 10], ["🐱", "Kitty", 10], ["🐸", "Frog", 10], ["🍕", "Pizza", 15], ["🍩", "Donut", 15],
-  ["🐢", "Turtle", 15], ["🦊", "Fox", 20], ["🐼", "Panda", 20], ["⚽", "Soccer Ball", 20], ["🦁", "Lion", 25],
-  ["🐙", "Octopus", 25], ["🦋", "Butterfly", 25], ["🌈", "Rainbow", 30], ["🐬", "Dolphin", 30], ["🎸", "Guitar", 35],
-  ["🚀", "Rocket", 40], ["🦖", "T-Rex", 40], ["🦄", "Unicorn", 50], ["🐉", "Dragon", 60], ["🪐", "Planet", 75],
-  ["🏆", "Trophy", 80], ["👑", "Crown", 100], ["💎", "Diamond", 120], ["🌟", "Superstar", 150],
-];
-const BADGES = [
-  { id: "first_review", icon: "🃏", name: "First Review", desc: "Finish your first daily review", test: () => Object.values(S.days).some((d) => d.reviewDone) },
-  { id: "first_test", icon: "📝", name: "Test Taker", desc: "Finish your first test", test: () => S.tests.length >= 1 },
-  { id: "perfect", icon: "💯", name: "Perfect Score", desc: "Get every question right on a test", test: () => S.tests.some((t) => t.score === t.total) },
-  { id: "streak3", icon: "🔥", name: "On Fire", desc: "Review 3 days in a row", test: () => S.streak.best >= 3 },
-  { id: "streak7", icon: "📅", name: "Week Warrior", desc: "Review 7 days in a row", test: () => S.streak.best >= 7 },
-  { id: "streak30", icon: "🗓️", name: "Math Machine", desc: "Review 30 days in a row", test: () => S.streak.best >= 30 },
-  { id: "goal5", icon: "🎯", name: "Goal Getter", desc: "Complete your daily goal 5 times", test: () => Object.values(S.days).filter((d) => d.goalDone).length >= 5 },
-  { id: "tests10", icon: "🧠", name: "Brain Builder", desc: "Finish 10 tests", test: () => S.tests.length >= 10 },
-  { id: "cards25", icon: "⭐", name: "Fact Finder", desc: "Master 25 flashcards", test: () => Object.values(S.cards).filter((c) => c.box >= MASTERED_BOX).length >= 25 },
-  { id: "cards100", icon: "🌠", name: "Fact Wizard", desc: "Master 100 flashcards", test: () => Object.values(S.cards).filter((c) => c.box >= MASTERED_BOX).length >= 100 },
-  { id: "mul_all", icon: "✖️", name: "Times Table Champ", desc: "Master every multiplication card", test: () => masteredCount("mul") === deckCards("mul").length },
-  { id: "div_all", icon: "➗", name: "Division Detective", desc: "Master every division card", test: () => masteredCount("div") === deckCards("div").length },
-  { id: "staar80", icon: "🏫", name: "STAAR Ready", desc: "Score 80% or better on a STAAR Practice test", test: () => S.tests.some((t) => t.topic === "staar" && t.score / t.total >= 0.8) },
-  { id: "explorer", icon: "🧭", name: "Math Explorer", desc: "Finish a test in every topic", test: () => Object.keys(TOPICS).every((k) => S.tests.some((t) => t.topic === k)) },
-  { id: "stars500", icon: "🤩", name: "Star Collector", desc: "Earn 500 stars in all", test: () => S.lifetimeStars >= 500 },
-];
-function checkBadges() {
-  for (const b of BADGES) {
-    if (!S.badges[b.id] && b.test()) {
-      S.badges[b.id] = today();
-      toast(`${b.icon} New badge: <b>${esc(b.name)}</b>!`);
-    }
-  }
-}
 const STREAK_BONUS = { 3: 15, 7: 30, 14: 50, 30: 100 };
 function bumpStreak() {
   const t = today();
@@ -219,7 +188,7 @@ function bumpStreak() {
   S.streak.last = t;
   S.streak.best = Math.max(S.streak.best, S.streak.count);
   const bonus = STREAK_BONUS[S.streak.count] || 0;
-  addStars(bonus);
+  addStars(bonus, `🔥 ${S.streak.count}-day streak bonus`);
   return bonus;
 }
 // Returns bonus stars if today's goal (review + test) just got completed.
@@ -227,7 +196,7 @@ function checkDailyGoal() {
   const d = dayRec();
   if (!d.goalDone && d.reviewDone && d.tests >= 1) {
     d.goalDone = true;
-    addStars(10);
+    addStars(10, "🎯 Daily goal complete");
     return 10;
   }
   return 0;
@@ -298,7 +267,6 @@ let input = "";  // keypad entry
 let locked = false; // ignore taps while feedback shows
 let gateOk = false; // grown-up PIN passed this visit
 let progressDeck = "mul";
-let rewardsTab = "shop";
 
 function go(v) {
   view = v;
@@ -322,7 +290,7 @@ const VIEWS = {
     return `<div class="center-screen">
       <div class="logo">⭐</div>
       <h1 class="title">Math Stars</h1>
-      <p class="lead">Practice math, earn stars, collect stickers!</p>
+      <p class="lead">Practice math, earn stars, cash them in for prizes!</p>
       <label class="field"><span>What's your name?</span>
         <input id="nameInput" maxlength="20" autocomplete="off" autocapitalize="words" placeholder="Type your name"></label>
       <button class="btn big primary" data-act="saveName">Let's go! 🚀</button>
@@ -348,7 +316,7 @@ const VIEWS = {
         <button class="tile purple" data-act="startReview"><span class="ti">🃏</span><span>${d.reviewDone ? "Extra Review" : "Daily Review"}</span></button>
         <button class="tile blue" data-go="testPick"><span class="ti">📝</span><span>Take a Test</span></button>
         <button class="tile green" data-go="practicePick"><span class="ti">🔁</span><span>Practice Cards</span></button>
-        <button class="tile yellow" data-go="rewards"><span class="ti">🏆</span><span>Rewards</span></button>
+        <button class="tile yellow" data-go="rewards"><span class="ti">⭐</span><span>My Stars</span></button>
         <button class="tile pink wide" data-go="progress"><span class="ti">📊</span><span>My Progress</span></button>
       </div>
       <button class="link" data-act="grownups">⚙️ Grown-ups</button>
@@ -457,27 +425,40 @@ const VIEWS = {
 
   /* ---- rewards ---- */
   rewards() {
-    const tabs = [["shop", "🛍️ Sticker Shop"], ["book", "📒 My Stickers"], ["badges", "🏅 Badges"], ["prizes", "🎁 Prizes"]];
-    let body = "";
-    if (rewardsTab === "shop") {
-      body = `<div class="grid stickers">${STICKERS.map(([e, n, cost]) => {
-        const owned = S.stickers.includes(e);
-        return `<button class="sticker ${owned ? "owned" : ""} ${!owned && S.stars < cost ? "poor" : ""}" data-buy="${e}"><span class="se">${e}</span><span class="sn">${n}</span><span class="sc">${owned ? "✓ Yours" : `⭐ ${cost}`}</span></button>`;
-      }).join("")}</div>`;
-    } else if (rewardsTab === "book") {
-      body = S.stickers.length
-        ? `<div class="book">${S.stickers.map((e) => `<span>${e}</span>`).join("")}</div><p class="muted center">${S.stickers.length} of ${STICKERS.length} stickers collected</p>`
-        : `<p class="empty-msg">No stickers yet. Earn stars and visit the shop! 🛍️</p>`;
-    } else if (rewardsTab === "badges") {
-      body = `<div class="badges">${BADGES.map((b) => `<div class="badge ${S.badges[b.id] ? "got" : ""}"><span class="bi">${S.badges[b.id] ? b.icon : "🔒"}</span><div><b>${b.name}</b><small>${b.desc}</small></div></div>`).join("")}</div>`;
-    } else {
-      body = S.prizes.length
-        ? `<p class="muted center">Save your stars for a real prize from a grown-up!</p><div class="prizes">${S.prizes.map((p) => `<div class="prize"><div><b>🎁 ${esc(p.name)}</b><div class="bar-mini"><div style="width:${Math.min(100, (S.stars / p.cost) * 100)}%"></div></div><small>⭐ ${fmtNum(S.stars)} / ${fmtNum(p.cost)}</small></div><button class="btn ${S.stars >= p.cost ? "primary" : ""}" data-redeem="${p.id}" ${S.stars >= p.cost ? "" : "disabled"}>Get it!</button></div>`).join("")}</div>`
-        : `<p class="empty-msg">Ask a grown-up to add prizes in the Grown-ups area.</p>`;
-    }
-    return `${header("Rewards")}
-      <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${rewardsTab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
-      ${body}`;
+    const t = today();
+    const weekStart = addDays(t, -6);
+    const prizes = S.prizes.length
+      ? `<div class="prizes">${S.prizes.map((p) => `<div class="prize"><div><b>🎁 ${esc(p.name)}</b><div class="bar-mini"><div style="width:${Math.min(100, (S.stars / p.cost) * 100)}%"></div></div><small>⭐ ${fmtNum(Math.min(S.stars, p.cost))} / ${fmtNum(p.cost)}</small></div><button class="btn ${S.stars >= p.cost ? "primary" : ""}" data-redeem="${p.id}" ${S.stars >= p.cost ? "" : "disabled"}>Cash out</button></div>`).join("")}</div>`
+      : `<p class="empty-msg small">🎁 Real prizes are coming soon! Keep earning stars so you're ready to cash them out.</p>`;
+    const recent = S.log.slice(-15).reverse();
+    return `${header("My Stars")}
+      <section class="card star-total">
+        <div class="big-stars">⭐ ${fmtNum(S.stars)}</div>
+        <div class="muted">stars to spend</div>
+        <div class="statrow three">
+          <div class="stat"><b>${fmtNum(starsSince(t))}</b><small>earned today</small></div>
+          <div class="stat"><b>${fmtNum(starsSince(weekStart))}</b><small>last 7 days</small></div>
+          <div class="stat"><b>${fmtNum(S.lifetimeStars)}</b><small>earned all-time</small></div>
+        </div>
+      </section>
+      <section class="card">
+        <h2>🎁 Cash-out prizes</h2>
+        ${prizes}
+      </section>
+      <section class="card">
+        <h2>How I earned stars</h2>
+        ${recent.length ? `<div class="tlist">${recent.map((e) => `<div class="trow"><span>${esc(e.r || "Stars")}</span><span class="muted">${niceDate(e.d)}</span><b class="${e.n < 0 ? "neg" : ""}">${e.n > 0 ? "+" : ""}${e.n} ⭐</b></div>`).join("")}</div>` : `<p class="muted">Finish a daily review or a test to start earning stars!</p>`}
+      </section>
+      <section class="card">
+        <h2>Ways to earn</h2>
+        <div class="earn-list">
+          <div>🃏 Daily review: <b>+1</b> per first-try card, <b>+10</b> for finishing</div>
+          <div>📝 Tests: <b>+1</b> per right answer, <b>+5</b> for 80%, <b>+5</b> more for 100%</div>
+          <div>🏫 Full STAAR Practice: <b>+10</b> extra</div>
+          <div>🎯 Review + a test on the same day: <b>+10</b></div>
+          <div>🔥 Streaks: <b>+15</b> at 3 days, <b>+30</b> at 7, <b>+50</b> at 14, <b>+100</b> at 30</div>
+        </div>
+      </section>`;
   },
 
   /* ---- progress ---- */
@@ -553,8 +534,8 @@ const VIEWS = {
         <button class="btn primary" data-act="saveSettings">Save settings</button>
       </section>
       <section class="card form">
-        <h2>Prizes</h2>
-        <p class="muted">Real-world rewards your child can save stars for. As a guide, a full day (review + test + bonus) earns about 35–50 stars.</p>
+        <h2>Cash-out prizes</h2>
+        <p class="muted">In-person rewards your child can cash stars out for. As a guide, a full day (review + a test + goal bonus) earns about 35–50 stars.</p>
         ${S.prizes.map((p) => `<div class="prize-edit"><span>🎁 ${esc(p.name)} · ⭐ ${p.cost}</span><button class="btn small" data-delprize="${p.id}">Remove</button></div>`).join("") || `<p class="muted">No prizes yet.</p>`}
         <div class="prize-add"><input id="prizeName" maxlength="40" placeholder="Prize, e.g. Ice cream trip"><input id="prizeCost" type="number" inputmode="numeric" min="1" max="9999" placeholder="Stars"><button class="btn" data-act="addPrize">Add</button></div>
         ${S.redemptions.length ? `<h3>Prizes earned</h3>${S.redemptions.slice().reverse().slice(0, 10).map((r) => `<div class="trow"><span>🎁 ${esc(r.name)}</span><span class="muted">${niceDate(r.date)}</span><b>⭐ ${r.cost}</b></div>`).join("")}` : ""}
@@ -622,7 +603,7 @@ function finishReview() {
   if (!d.reviewDone) {
     d.reviewDone = true;
     R.earned = R.firstTry + 10;
-    addStars(R.earned);
+    addStars(R.earned, `🃏 Daily review (${R.firstTry} right on first try + 10)`);
     const streakBonus = bumpStreak();
     if (streakBonus) { R.earned += streakBonus; R.notes.push(`🔥 ${S.streak.count}-day streak bonus: +${streakBonus} ⭐`); }
     else R.notes.push(`🔥 Streak: ${S.streak.count} day${S.streak.count === 1 ? "" : "s"}. Come back tomorrow!`);
@@ -630,7 +611,6 @@ function finishReview() {
     if (g) { R.earned += g; R.notes.push("🎯 Daily goal complete: +10 bonus ⭐"); }
     confetti(); sndWin();
   }
-  checkBadges();
   save();
   view = "review";
   render();
@@ -694,14 +674,13 @@ function finishTest() {
   if (pct >= 0.8) { earned += 5; T.notes.push("💪 80% or better: +5 bonus ⭐"); }
   if (pct === 1) { earned += 5; T.notes.push("💯 Perfect score: +5 more ⭐"); }
   if (T.exam) { earned += 10; T.notes.push("🏫 Finished a full STAAR practice: +10 ⭐"); }
-  addStars(earned);
+  addStars(earned, `${TOPICS[T.topic].icon} ${TOPICS[T.topic].name} test: ${T.correct}/${n}`);
   S.tests.push({ date: today(), topic: T.topic, score: T.correct, total: n, secs: Math.round((Date.now() - T.start) / 1000) });
   if (S.tests.length > 500) S.tests = S.tests.slice(-500);
   dayRec().tests++;
   const g = checkDailyGoal();
   if (g) { earned += g; T.notes.push("🎯 Daily goal complete: +10 bonus ⭐"); }
   T.earned = earned;
-  checkBadges();
   save();
   if (pct >= 0.8 || g) { confetti(); sndWin(); }
   render();
@@ -754,9 +733,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (ds.practice) return startPractice(ds.practice);
-  if (ds.tab) { rewardsTab = ds.tab; return render(); }
   if (ds.pdeck) { progressDeck = ds.pdeck; return render(); }
-  if (ds.buy) return buySticker(ds.buy);
   if (ds.redeem) return redeemPrize(ds.redeem);
   if (ds.delprize) { S.prizes = S.prizes.filter((p) => p.id !== ds.delprize); save(); return render(); }
   const act = ds.act;
@@ -777,23 +754,13 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Enter") handleKey("ok");
 });
 
-function buySticker(e) {
-  const s = STICKERS.find((x) => x[0] === e);
-  if (!s || S.stickers.includes(e)) return;
-  if (S.stars < s[2]) { toast(`You need ${s[2] - S.stars} more ⭐ for the ${s[1]}.`); return; }
-  if (!confirm(`Buy the ${s[1]} sticker for ${s[2]} stars?`)) return;
-  S.stars -= s[2];
-  S.stickers.push(e);
-  save(); sndWin(); confetti(1200);
-  toast(`${e} The ${esc(s[1])} sticker is yours!`);
-  render();
-}
 function redeemPrize(id) {
   const p = S.prizes.find((x) => x.id === id);
   if (!p || S.stars < p.cost) return;
-  if (!confirm(`Use ${p.cost} stars for "${p.name}"? Show a grown-up after!`)) return;
+  if (!confirm(`Cash out ${p.cost} stars for "${p.name}"? Show a grown-up after!`)) return;
   S.stars -= p.cost;
   S.redemptions.push({ date: today(), name: p.name, cost: p.cost });
+  S.log.push({ d: today(), r: `🎁 Cashed out: ${p.name}`, n: -p.cost });
   save(); sndWin(); confetti();
   toast(`🎁 <b>${esc(p.name)}</b>! Go show a grown-up!`, 6000);
   render();
@@ -879,7 +846,7 @@ const ACTIONS = {
     swReg.update().then(() => toast(swReg.installing || swReg.waiting ? "Updating…" : `You have the latest version (${APP_VERSION}).`)).catch(() => toast("Couldn't check. Are you online?"));
   },
   resetAll() {
-    if (!confirm("Erase ALL progress, stars, stickers and settings on this device? This can't be undone.")) return;
+    if (!confirm("Erase ALL progress, stars and settings on this device? This can't be undone.")) return;
     if (!confirm("Are you really sure?")) return;
     S = defaultState(); save(); gateOk = false; go("onboard");
   },
