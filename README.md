@@ -7,12 +7,21 @@ It is built like our other phone apps: a plain HTML/CSS/JavaScript web app (PWA)
 
 - **Daily Review (flashcards):** about 20 cards a day from the times tables, division facts and (optionally) addition and subtraction facts. The child types the answer on a big keypad. Cards they miss come back later in the same review and again tomorrow. Cards they know come back after 2, 4, 7, then 14 days (spaced repetition). New facts are introduced a few a day, easiest families first (0, 1, 2, 10, 5, then 3, 4, 9, 6, 7, 8).
 - **Practice Cards:** free flip-through of any times table or fact family, no scoring.
-- **Tests (10 questions):** Multiplication, Division, Add & Subtract up to 1,000, Rounding, Fractions (shaded bars and comparing), Telling Time (analog clock), Word Problems, and a Mix of Everything. The child sees the correct answer right after each miss, and the results screen lists the missed questions.
+- **Tests, aligned to the Texas Grade 3 math TEKS and the STAAR reporting categories.** Most tests have 10 questions; the child sees the correct answer right after each miss, and the results screen lists the missed questions.
+  | STAAR category | Test topics (TEKS) |
+  |---|---|
+  | Numbers & Fractions | Place Value to 100,000 (3.2A, B, D; even/odd 3.4I) · Fractions with denominators 2, 3, 4, 6, 8: shaded parts, number lines, equivalent, comparing (3.3A, C, F, H) |
+  | Computation & Algebra | Multiplication facts + 2-digit × 1-digit (3.4F, G) · Division (3.4J) · Add & Subtract to 1,000 (3.4A) · Rounding & Estimating (3.4B) · Problem Solving: one- and two-step word problems, missing numbers, input-output tables (3.4K, 3.5A, D, E) |
+  | Geometry & Measurement | Shapes, Area & Perimeter: solids and quadrilaterals, area by counting, by multiplying and of L-shapes, perimeter and missing sides, liquid volume vs. weight (3.6A–D, 3.7B, E) · Time Intervals: elapsed time in minutes (3.7C) |
+  | Data & Money Sense | Graphs & Data: bar graphs with scales of 2 and 5, pictographs, frequency tables, dot plots (3.8A, B) · Money: coins and bills (3.4C), plus saving, income, borrowing, giving, planned vs. unplanned spending (3.9) |
+  - **STAAR Practice:** 20 questions spread across all four categories, with no answers shown until the end (like the real test) and a score for each category. The "select all that apply" questions mimic a STAAR online item type.
+  - Telling time on a clock was replaced by time intervals: reading a clock to the minute is a Grade 2 TEKS, while Grade 3 covers elapsed time.
+  - Note: Texas law (HB 8, 2025) replaces STAAR with three shorter beginning-, middle- and end-of-year tests starting in 2027–28. They still test the same TEKS, so this practice stays useful.
 - **Rewards:**
   - Stars: 1 per first-try flashcard + 10 for finishing the daily review. 1 per correct test answer, +5 for 80% or more, +5 more for a perfect score. +10 bonus for doing both the review and a test in one day.
   - 🔥 Daily streak with bonuses at 3, 7, 14 and 30 days.
   - Sticker shop (24 stickers) and a sticker book.
-  - 13 badges (Perfect Score, Week Warrior, Times Table Champ…).
+  - 15 badges (Perfect Score, Week Warrior, Times Table Champ, STAAR Ready, Math Explorer…).
   - **Prizes set by a grown-up** (e.g. "Pick a family movie, 150 ⭐"). The child redeems them with stars and shows a grown-up.
 - **My Progress:** a times-table mastery grid, a 14-day calendar and recent test scores.
 - **Grown-ups area** (optional 4-digit PIN): name, decks, cards per day, test length, sound, prizes, backup and restore, version and update check.
@@ -43,7 +52,8 @@ python3 -m http.server 8000
 | File | What it does |
 |---|---|
 | `index.html` | Page shell, iPhone home-screen tags |
-| `app.js` | The whole app: decks, spaced repetition, test generators, rewards, screens |
+| `questions.js` | Test question generators, tagged with their TEKS codes, and the STAAR Practice builder |
+| `app.js` | App logic: flashcard decks, spaced repetition, rewards, screens |
 | `styles.css` | Kid-friendly look (big buttons, rounded font) |
 | `sw.js` | Offline support + automatic updates (network first, cached copy offline) |
 | `manifest.webmanifest`, `icons/` | App name and icons for the Home Screen |

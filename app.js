@@ -3,7 +3,7 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.0.0";
+const APP_VERSION = "1.1.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
@@ -178,143 +178,6 @@ function gradeCard(card, correct) {
 const cardBox = (id) => (S.cards[id] ? S.cards[id].box : 0);
 const masteredCount = (deck) => deckCards(deck).filter((c) => cardBox(c.id) >= MASTERED_BOX).length;
 
-/* ------------------------------------------------------------------ test question generators */
-const NAMES = ["Maya", "Leo", "Ava", "Sam", "Zoe", "Eli", "Nia", "Omar", "Lily", "Ben", "Rosa", "Kai", "Jade", "Max"];
-
-function fracHTML(s) {
-  const [n, d] = String(s).split("/");
-  return `<span class="frac"><span>${n}</span><span>${d}</span></span>`;
-}
-function vertical(a, op, b) {
-  return `<div class="vert"><div>${a}</div><div><span class="op">${op}</span>${b}</div></div>`;
-}
-function mcChoices(correct, distractors, n = 4) {
-  const set = [...new Set(distractors.map(String))].filter((x) => x !== String(correct));
-  return shuffle([String(correct), ...shuffle(set).slice(0, n - 1)]);
-}
-
-function genMul() {
-  const a = rand(0, 10) < 1 ? rand(0, 1) : rand(2, 10), b = rand(2, 10);
-  if (Math.random() < 0.2 && a > 0) return { key: `m?${a}${b}`, kind: "num", prompt: `<div class="eq">${a} × <span class="blank">?</span> = ${a * b}</div>`, answer: b, show: `${a} × ${b} = ${a * b}` };
-  return { key: `m${a}x${b}`, kind: "num", prompt: `<div class="eq">${a} × ${b} = <span class="blank">?</span></div>`, answer: a * b, show: `${a} × ${b} = ${a * b}` };
-}
-function genDiv() {
-  const b = rand(2, 10), q = rand(1, 10), n = b * q;
-  if (Math.random() < 0.2) return { key: `d?${n}${q}`, kind: "num", prompt: `<div class="eq">${n} ÷ <span class="blank">?</span> = ${q}</div>`, answer: b, show: `${n} ÷ ${b} = ${q}` };
-  return { key: `d${n}/${b}`, kind: "num", prompt: `<div class="eq">${n} ÷ ${b} = <span class="blank">?</span></div>`, answer: q, show: `${n} ÷ ${b} = ${q}` };
-}
-function genAddSub() {
-  if (Math.random() < 0.5) {
-    const a = rand(100, 850), b = rand(15, Math.min(899, 999 - a));
-    return { key: `a${a}+${b}`, kind: "num", prompt: vertical(a, "+", b), answer: a + b, show: `${a} + ${b} = ${a + b}` };
-  }
-  const a = rand(200, 999), b = rand(15, a - 20);
-  return { key: `s${a}-${b}`, kind: "num", prompt: vertical(a, "−", b), answer: a - b, show: `${a} − ${b} = ${a - b}` };
-}
-function genRound() {
-  const n = rand(101, 989), to = pick([10, 100]);
-  const ans = Math.round(n / to) * to;
-  return { key: `r${n}${to}`, kind: "num", prompt: `<div class="ask">Round <b>${n}</b> to the nearest <b>${to === 10 ? "ten" : "hundred"}</b>.</div>`, answer: ans, show: `${n} rounds to ${ans}` };
-}
-function fracBar(n, d) {
-  const w = 300, h = 60, pw = w / d;
-  let rects = "";
-  for (let i = 0; i < d; i++) rects += `<rect x="${i * pw + 2}" y="2" width="${pw - 4}" height="${h - 4}" rx="6" fill="${i < n ? "#FFC83D" : "#fff"}" stroke="#3b2a8f" stroke-width="3"/>`;
-  return `<svg class="fracbar" viewBox="0 0 ${w} ${h}" role="img" aria-label="bar with ${d} parts, ${n} shaded">${rects}</svg>`;
-}
-function genFrac() {
-  const type = rand(1, 3);
-  if (type === 1) {
-    const d = pick([2, 3, 4, 6, 8]), n = rand(1, d - 1);
-    const correct = `${n}/${d}`;
-    // Believable wrong answers: unshaded part, wrong number of parts, shaded vs. unshaded count.
-    const pool = [`${d - n}/${d}`, `${n}/${d + 1}`, `${n}/${d - n}`, `${n + 1}/${d}`, `${n}/${d * 2}`, `${d - n}/${d + 1}`]
-      .filter((f) => { const [a, b] = f.split("/").map(Number); return b > 1 && a > 0 && a <= b; });
-    const choices = mcChoices(correct, pool);
-    return { key: `fs${n}/${d}`, kind: "mc", frac: true, prompt: `<div class="ask">What fraction is shaded?</div>${fracBar(n, d)}`, choices, answer: correct, show: `${n} out of ${d} parts = ${n}/${d}` };
-  }
-  if (type === 2) {
-    const [a, b] = shuffle([2, 3, 4, 6, 8]).slice(0, 2);
-    const correct = `1/${Math.min(a, b)}`;
-    return { key: `fu${a}${b}`, kind: "mc", frac: true, prompt: `<div class="ask">Which fraction is <b>greater</b>?</div>`, choices: shuffle([`1/${a}`, `1/${b}`]), answer: correct, show: `1/${Math.min(a, b)} is greater. Fewer pieces means bigger pieces!` };
-  }
-  const d = pick([4, 6, 8]);
-  const [x, y] = shuffle(Array.from({ length: d - 1 }, (_, i) => i + 1)).slice(0, 2);
-  const smaller = Math.random() < 0.4;
-  const correct = `${smaller ? Math.min(x, y) : Math.max(x, y)}/${d}`;
-  return { key: `fc${x}${y}${d}${smaller}`, kind: "mc", frac: true, prompt: `<div class="ask">Which fraction is <b>${smaller ? "smaller" : "greater"}</b>?</div>`, choices: shuffle([`${x}/${d}`, `${y}/${d}`]), answer: correct, show: `${correct} is ${smaller ? "smaller" : "greater"}. Same size pieces, so compare the top numbers.` };
-}
-function clockSVG(h, m) {
-  const hourAng = ((h % 12) + m / 60) * 30, minAng = m * 6;
-  let ticks = "", nums = "";
-  for (let i = 0; i < 60; i++) {
-    const big = i % 5 === 0, r1 = big ? 80 : 85;
-    const a = (i * 6 * Math.PI) / 180;
-    ticks += `<line x1="${100 + r1 * Math.sin(a)}" y1="${100 - r1 * Math.cos(a)}" x2="${100 + 90 * Math.sin(a)}" y2="${100 - 90 * Math.cos(a)}" stroke="#3b2a8f" stroke-width="${big ? 3 : 1}"/>`;
-  }
-  for (let i = 1; i <= 12; i++) {
-    const a = (i * 30 * Math.PI) / 180;
-    nums += `<text x="${100 + 66 * Math.sin(a)}" y="${100 - 66 * Math.cos(a) + 7}" text-anchor="middle" font-size="20" font-weight="700" fill="#3b2a8f">${i}</text>`;
-  }
-  return `<svg class="clock" viewBox="0 0 200 200" role="img" aria-label="analog clock">
-    <circle cx="100" cy="100" r="95" fill="#fff" stroke="#3b2a8f" stroke-width="6"/>${ticks}${nums}
-    <line x1="100" y1="100" x2="100" y2="52" stroke="#3b2a8f" stroke-width="8" stroke-linecap="round" transform="rotate(${hourAng} 100 100)"/>
-    <line x1="100" y1="100" x2="100" y2="22" stroke="#EF4444" stroke-width="5" stroke-linecap="round" transform="rotate(${minAng} 100 100)"/>
-    <circle cx="100" cy="100" r="7" fill="#3b2a8f"/></svg>`;
-}
-function genTime() {
-  const h = rand(1, 12), m = Math.random() < 0.7 ? rand(0, 11) * 5 : rand(0, 59);
-  const t = (hh, mm) => `${hh}:${String(mm).padStart(2, "0")}`;
-  const correct = t(h, m);
-  const choices = mcChoices(correct, [t((h % 12) + 1, m), t(h, (m + 5) % 60), t(h, (m + 55) % 60), t(m === 0 ? 12 : Math.max(1, Math.round(m / 5)), (h * 5) % 60), t(h === 1 ? 12 : h - 1, m)]);
-  return { key: `t${h}${m}`, kind: "mc", prompt: `<div class="ask">What time does the clock show?</div>${clockSVG(h, m)}`, choices, answer: correct, show: `The clock shows ${correct}` };
-}
-function genWord() {
-  const name = pick(NAMES);
-  const kind = rand(1, 5);
-  if (kind === 1) {
-    const a = rand(3, 9), b = rand(3, 10);
-    return { key: `w1${a}${b}`, kind: "num", prompt: `<div class="ask word">${name} has <b>${a}</b> boxes of crayons. Each box has <b>${b}</b> crayons. How many crayons are there in all?</div>`, answer: a * b, show: `${a} × ${b} = ${a * b} crayons` };
-  }
-  if (kind === 2) {
-    const b = rand(2, 9), q = rand(2, 10);
-    return { key: `w2${b}${q}`, kind: "num", prompt: `<div class="ask word"><b>${b * q}</b> stickers are shared equally by <b>${b}</b> friends. How many stickers does each friend get?</div>`, answer: q, show: `${b * q} ÷ ${b} = ${q} stickers each` };
-  }
-  if (kind === 3) {
-    const a = rand(120, 600), b = rand(40, 350);
-    return { key: `w3${a}${b}`, kind: "num", prompt: `<div class="ask word">The school library has <b>${a}</b> books. It gets <b>${b}</b> new books. How many books does it have now?</div>`, answer: a + b, show: `${a} + ${b} = ${a + b} books` };
-  }
-  if (kind === 4) {
-    const a = rand(300, 900), b = rand(50, a - 50);
-    return { key: `w4${a}${b}`, kind: "num", prompt: `<div class="ask word">${name} scored <b>${a}</b> points in a game, then lost <b>${b}</b> points. How many points does ${name} have left?</div>`, answer: a - b, show: `${a} − ${b} = ${a - b} points` };
-  }
-  const a = rand(2, 6), b = rand(4, 10), c = rand(1, a * b - 1);
-  return { key: `w5${a}${b}${c}`, kind: "num", prompt: `<div class="ask word">${name} buys <b>${a}</b> packs of pencils with <b>${b}</b> pencils in each pack, then gives away <b>${c}</b>. How many pencils are left?</div>`, answer: a * b - c, show: `${a} × ${b} = ${a * b}, then ${a * b} − ${c} = ${a * b - c} pencils` };
-}
-
-const TOPICS = {
-  mul: { name: "Multiplication", icon: "✖️", gen: genMul },
-  div: { name: "Division", icon: "➗", gen: genDiv },
-  addsub: { name: "Add & Subtract", sub: "up to 1,000", icon: "➕", gen: genAddSub },
-  round: { name: "Rounding", icon: "🎯", gen: genRound },
-  frac: { name: "Fractions", icon: "🍕", gen: genFrac },
-  time: { name: "Telling Time", icon: "🕒", gen: genTime },
-  word: { name: "Word Problems", icon: "📖", gen: genWord },
-  mixed: { name: "Mix of Everything", icon: "🎲", gen: () => TOPICS[pick(["mul", "div", "addsub", "round", "frac", "time", "word"])].gen() },
-};
-function buildTest(topic, n) {
-  const qs = [], keys = new Set();
-  let tries = 0;
-  while (qs.length < n && tries < n * 30) {
-    tries++;
-    const q = TOPICS[topic].gen();
-    if (keys.has(q.key)) continue;
-    keys.add(q.key);
-    qs.push(q);
-  }
-  return qs;
-}
-
 /* ------------------------------------------------------------------ rewards */
 const STICKERS = [
   ["🐶", "Puppy", 10], ["🐱", "Kitty", 10], ["🐸", "Frog", 10], ["🍕", "Pizza", 15], ["🍩", "Donut", 15],
@@ -336,6 +199,8 @@ const BADGES = [
   { id: "cards100", icon: "🌠", name: "Fact Wizard", desc: "Master 100 flashcards", test: () => Object.values(S.cards).filter((c) => c.box >= MASTERED_BOX).length >= 100 },
   { id: "mul_all", icon: "✖️", name: "Times Table Champ", desc: "Master every multiplication card", test: () => masteredCount("mul") === deckCards("mul").length },
   { id: "div_all", icon: "➗", name: "Division Detective", desc: "Master every division card", test: () => masteredCount("div") === deckCards("div").length },
+  { id: "staar80", icon: "🏫", name: "STAAR Ready", desc: "Score 80% or better on a STAAR Practice test", test: () => S.tests.some((t) => t.topic === "staar" && t.score / t.total >= 0.8) },
+  { id: "explorer", icon: "🧭", name: "Math Explorer", desc: "Finish a test in every topic", test: () => Object.keys(TOPICS).every((k) => S.tests.some((t) => t.topic === k)) },
   { id: "stars500", icon: "🤩", name: "Star Collector", desc: "Earn 500 stars in all", test: () => S.lifetimeStars >= 500 },
 ];
 function checkBadges() {
@@ -519,12 +384,15 @@ const VIEWS = {
 
   /* ---- tests ---- */
   testPick() {
+    const btn = ([k, t]) => {
+      const last = [...S.tests].reverse().find((x) => x.topic === k);
+      return `<button class="topic ${t.exam ? "exam" : ""}" data-test="${k}"><span class="ti">${t.icon}</span><span class="tn">${t.name}${t.sub ? `<small>${t.sub}</small>` : ""}</span>${last ? `<span class="best">${last.score}/${last.total}</span>` : ""}</button>`;
+    };
+    const entries = Object.entries(TOPICS);
     return `${header("Take a Test")}
       <p class="lead pad">Pick a test. You get a ⭐ for every right answer, plus bonus stars for 80% or more!</p>
-      <div class="topic-list">${Object.entries(TOPICS).map(([k, t]) => {
-        const last = [...S.tests].reverse().find((x) => x.topic === k);
-        return `<button class="topic" data-test="${k}"><span class="ti">${t.icon}</span><span class="tn">${t.name}${t.sub ? `<small>${t.sub}</small>` : ""}</span>${last ? `<span class="best">${last.score}/${last.total}</span>` : ""}</button>`;
-      }).join("")}</div>`;
+      <div class="topic-list">${entries.filter(([, t]) => t.exam).map(btn).join("")}</div>
+      ${CATEGORIES.map((c) => `<h3 class="cat-h">${c.name}</h3><div class="topic-list">${entries.filter(([, t]) => t.cat === c.id).map(btn).join("")}</div>`).join("")}`;
   },
   test() {
     if (!T) return VIEWS.home();
@@ -532,14 +400,19 @@ const VIEWS = {
     const q = T.qs[T.idx];
     const pct = Math.round((T.idx / T.qs.length) * 100);
     let answerArea;
+    const label = (c) => (q.frac ? fracHTML(c) : esc(c));
+    const cols = q.wide ? "wide" : q.choices && q.choices.length === 2 ? "two" : q.choices && q.choices.length === 3 ? "three" : "";
     if (q.kind === "mc") {
-      answerArea = `<div class="choices ${q.choices.length === 2 ? "two" : ""}">${q.choices.map((c) => `<button class="choice" data-choice="${esc(c)}">${q.frac ? fracHTML(c) : esc(c)}</button>`).join("")}</div>`;
+      answerArea = `<div class="choices ${cols}">${q.choices.map((c) => `<button class="choice" data-choice="${esc(c)}">${label(c)}</button>`).join("")}</div>`;
+    } else if (q.kind === "multi") {
+      answerArea = `<div class="choices three">${q.choices.map((c) => `<button class="choice multi ${T.picked.includes(c) ? "on" : ""}" data-pick="${esc(c)}">${label(c)}</button>`).join("")}</div>
+        <div class="row"><button class="btn big primary" data-act="submitMulti">Check ✓</button></div>`;
     } else {
       answerArea = `<div class="answer-box"><span class="entry ${input ? "" : "empty"}">${input || "type your answer"}</span></div>${keypad()}`;
     }
     return `${header(`${TOPICS[T.topic].icon} ${TOPICS[T.topic].name}`, "testPick")}
       <div class="progress"><div style="width:${pct}%"></div></div>
-      <div class="count">Question ${T.idx + 1} of ${T.qs.length}</div>
+      <div class="count">Question ${T.idx + 1} of ${T.qs.length}${T.exam ? " · answers shown at the end" : ""}</div>
       <div class="question" id="question">${q.prompt}</div>
       <div id="feedback" class="feedback"></div>
       ${answerArea}`;
@@ -553,6 +426,12 @@ const VIEWS = {
       <h1 class="title">${msg}</h1>
       <div class="earned">+${T.earned} ⭐</div>
       ${T.notes.map((n) => `<p class="note">${n}</p>`).join("")}
+      ${T.exam ? `<div class="card missed"><h2>By STAAR category</h2>${CATEGORIES.map((c) => {
+        const rs = T.results.filter((r) => r.cat === c.id);
+        if (!rs.length) return "";
+        const ok = rs.filter((r) => r.ok).length;
+        return `<div class="trow"><span>${c.name}</span><b>${ok}/${rs.length}</b></div>`;
+      }).join("")}</div>` : ""}
       ${missed.length ? `<div class="card missed"><h2>Let's look at these again</h2>${missed.map((r) => `<div class="miss"><span class="you">You said ${esc(r.given)}</span><span>${esc(r.show)}</span></div>`).join("")}</div>` : ""}
       <div class="row"><button class="btn" data-test="${T.topic}">Try again</button><button class="btn primary" data-go="home">Home</button></div>
     </div>`;
@@ -641,7 +520,7 @@ const VIEWS = {
       </section>
       <section class="card">
         <h2>Recent tests</h2>
-        ${recent.length ? `<div class="tlist">${recent.map((t) => `<div class="trow"><span>${TOPICS[t.topic] ? TOPICS[t.topic].icon + " " + TOPICS[t.topic].name : t.topic}</span><span class="muted">${niceDate(t.date)}</span><b>${t.score}/${t.total}</b></div>`).join("")}</div>` : `<p class="muted">No tests yet.</p>`}
+        ${recent.length ? `<div class="tlist">${recent.map((t) => `<div class="trow"><span>${topicInfo(t.topic).icon} ${topicInfo(t.topic).name}</span><span class="muted">${niceDate(t.date)}</span><b>${t.score}/${t.total}</b></div>`).join("")}</div>` : `<p class="muted">No tests yet.</p>`}
       </section>`;
   },
 
@@ -757,16 +636,26 @@ function finishReview() {
   render();
 }
 function startTest(topic) {
-  T = { topic, qs: buildTest(topic, S.settings.testLength), idx: 0, correct: 0, results: [], start: Date.now(), earned: 0, notes: [] };
+  T = { topic, exam: !!TOPICS[topic].exam, qs: buildTest(topic, S.settings.testLength), idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [] };
   go("test");
 }
 function answerTest(given) {
   if (locked) return;
   const q = T.qs[T.idx];
-  const ok = q.kind === "num" ? Number(given) === q.answer : String(given) === String(q.answer);
+  let ok;
+  if (q.kind === "num") ok = Number(given) === q.answer;
+  else if (q.kind === "multi") ok = given.length === q.answer.length && q.answer.every((a) => given.includes(a));
+  else ok = String(given) === String(q.answer);
   locked = true;
-  T.results.push({ ok, given: q.frac && given.includes("/") ? given : String(given), show: q.show });
+  const cat = q.teks ? topicOfTeks(q.teks) : 0;
+  T.results.push({ ok, given: Array.isArray(given) ? (given.join(", ") || "nothing") : String(given), show: q.show, cat, teks: q.teks });
   if (ok) T.correct++;
+  if (T.exam) {
+    // STAAR-style: no feedback until the end.
+    T.idx++; T.picked = []; input = ""; locked = false;
+    if (T.idx >= T.qs.length) finishTest(); else render();
+    return;
+  }
   const fb = $("#feedback");
   if (ok) {
     sndRight();
@@ -778,23 +667,33 @@ function answerTest(given) {
     fb.innerHTML = `Not quite. ${esc(q.show)}`;
   }
   document.querySelectorAll(".choice").forEach((b) => {
-    if (b.dataset.choice === String(q.answer)) b.classList.add("right");
-    else if (b.dataset.choice === String(given)) b.classList.add("wrong");
+    const v = b.dataset.choice ?? b.dataset.pick;
+    const isAns = q.kind === "multi" ? q.answer.includes(v) : v === String(q.answer);
+    const isGiven = q.kind === "multi" ? given.includes(v) : v === String(given);
+    if (isAns) b.classList.add("right");
+    else if (isGiven) b.classList.add("wrong");
     b.disabled = true;
   });
   setTimeout(() => {
     T.idx++;
+    T.picked = [];
     input = "";
     locked = false;
     if (T.idx >= T.qs.length) finishTest();
     else render();
   }, ok ? 900 : 2200);
 }
+// TEKS strand → STAAR reporting category (3.2/3.3 → 1, 3.4/3.5 → 2, 3.6/3.7 → 3, 3.8/3.9 → 4; 3.4C money counts as 2).
+function topicOfTeks(teks) {
+  const strand = Number(String(teks).split(".")[1].replace(/[A-Z]/g, ""));
+  return { 2: 1, 3: 1, 4: 2, 5: 2, 6: 3, 7: 3, 8: 4, 9: 4 }[strand] || 0;
+}
 function finishTest() {
   const n = T.qs.length, pct = T.correct / n;
   let earned = T.correct;
   if (pct >= 0.8) { earned += 5; T.notes.push("💪 80% or better: +5 bonus ⭐"); }
   if (pct === 1) { earned += 5; T.notes.push("💯 Perfect score: +5 more ⭐"); }
+  if (T.exam) { earned += 10; T.notes.push("🏫 Finished a full STAAR practice: +10 ⭐"); }
   addStars(earned);
   S.tests.push({ date: today(), topic: T.topic, score: T.correct, total: n, secs: Math.round((Date.now() - T.start) / 1000) });
   if (S.tests.length > 500) S.tests = S.tests.slice(-500);
@@ -830,7 +729,7 @@ function handleKey(k) {
       else { input = ""; toast("That PIN isn't right."); render(); }
       return;
     }
-  } else if (input.length < (view === "gate" ? 4 : 5)) input += k;
+  } else if (input.length < (view === "gate" ? 4 : 6)) input += k;
   // Update only the entry text so the flashcard doesn't re-animate.
   const entry = $(".entry");
   if (entry) {
@@ -848,6 +747,12 @@ document.addEventListener("click", (e) => {
   if (ds.key !== undefined) return handleKey(ds.key);
   if (ds.test) return startTest(ds.test);
   if (ds.choice !== undefined) return answerTest(ds.choice);
+  if (ds.pick !== undefined) {
+    if (locked) return;
+    T.picked = T.picked.includes(ds.pick) ? T.picked.filter((x) => x !== ds.pick) : [...T.picked, ds.pick];
+    t.classList.toggle("on", T.picked.includes(ds.pick));
+    return;
+  }
   if (ds.practice) return startPractice(ds.practice);
   if (ds.tab) { rewardsTab = ds.tab; return render(); }
   if (ds.pdeck) { progressDeck = ds.pdeck; return render(); }
@@ -932,6 +837,10 @@ const ACTIONS = {
     go("home");
   },
   startReview,
+  submitMulti() {
+    if (!T.picked.length) { toast("Tap every answer that fits, then press Check."); return; }
+    answerTest([...T.picked]);
+  },
   reviewNext() { R.idx++; input = ""; locked = false; render(); },
   flip() { P.flipped = !P.flipped; $(".flash").classList.toggle("flipped", P.flipped); },
   nextCard() { if (P.idx >= P.cards.length - 1) return go("practicePick"); P.idx++; P.flipped = false; render(); },
