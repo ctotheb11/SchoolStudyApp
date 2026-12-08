@@ -476,7 +476,7 @@ const TOPICS = {
   geo: { cat: 3, name: "Shapes, Area & Perimeter", icon: "📐", gen: genGeo },
   time: { cat: 3, name: "Time Intervals", sub: "how long, when does it end", icon: "⏱️", gen: genTime },
   data: { cat: 4, name: "Graphs & Data", icon: "📊", gen: genData },
-  daily: { cat: 0, name: "Daily Test", sub: "50 questions · 30 minutes · 1 ⭐ each · once a day", icon: "🏫", exam: true, length: 50, minutes: 30 },
+  daily: { cat: 0, name: "Daily Test", sub: "50 questions · 30 minutes · 1 ⭐ each · best score of the day counts", icon: "🏫", exam: true, length: 50, minutes: 30 },
 };
 // Not shown in the test list: the 10-question quiz at the end of the daily review.
 const QUIZ = { name: "Review Quiz", icon: "🧠", length: 10 };
@@ -495,15 +495,19 @@ function mixedGens(n) {
   while (gens.length < n) gens.push(TOPICS.mul.gen);
   return shuffle(gens.slice(0, n));
 }
-function buildTest(topic, n) {
+// exclude: question keys already used today, so a retake gets brand-new questions.
+function buildTest(topic, n, exclude = new Set()) {
   let gens;
   if (topic === "quiz") gens = mixedGens(QUIZ.length);
   else if (TOPICS[topic].exam) gens = mixedGens(TOPICS[topic].length);
   else gens = Array(n).fill(TOPICS[topic].gen);
-  const qs = [], keys = new Set();
+  const qs = [], keys = new Set(exclude);
+  const allGens = Object.values(TOPICS).filter((t) => t.gen).map((t) => t.gen);
+  const mixed = topic === "quiz" || (TOPICS[topic] && TOPICS[topic].exam);
   for (const g of gens) {
-    for (let tries = 0; tries < 30; tries++) {
-      const q = g();
+    // Try the planned skill first; if its fresh questions run out, a mixed test borrows from another topic.
+    for (let tries = 0; tries < 300; tries++) {
+      const q = tries < 40 || !mixed ? g() : pick(allGens)();
       if (keys.has(q.key)) continue;
       keys.add(q.key);
       qs.push(q);

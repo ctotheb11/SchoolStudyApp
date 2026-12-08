@@ -84,7 +84,7 @@ h1, h2, h3 { margin: 0; }
 .goal-row .reward { margin-left: auto; font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
 .check { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #D6CCFF; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; color: #fff; flex: none; }
 .goal-row.ok .check { background: var(--green); border-color: var(--green); }
-.goal-row.ok { text-decoration: line-through; text-decoration-color: rgba(42,31,92,.35); }
+.goal-row.ok .gl { text-decoration: line-through; text-decoration-color: rgba(42,31,92,.35); }
 .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .tile {
   border: 0; border-radius: var(--radius); padding: 18px 10px; min-height: 120px; color: #fff; font-weight: 800; font-size: 1.15rem;
@@ -327,3 +327,4 @@ h1, h2, h3 { margin: 0; }
 .mistake .btn { margin-top: 8px; }
 .small-q { margin-top: 8px; min-height: 0; padding: 12px; box-shadow: none; border: 2px solid #EEE9FF; transform: scale(.95); }
 .lessons-cta { background: #FFEDD5; color: #9A3412; box-shadow: 0 3px 0 #FDBA74; margin-top: 10px; }
+.tile-sub { font-size: .8rem; font-weight: 700; opacity: .9; margin-top: -2px; }

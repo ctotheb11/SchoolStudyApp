@@ -3,7 +3,7 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.6.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
@@ -52,7 +52,7 @@ function defaultState() {
     cards: {},      // card id -> { box, due, right, wrong, last }
     days: {},       // "YYYY-MM-DD" -> { reviewed, newIntroduced, reviewDone, tests, goalDone }
     tests: [],      // { date, topic, score, total, secs }
-    inProgress: null, // unfinished review quiz or daily test: { date, T } (resumes, so it can't be restarted for a better score)
+    inProgress: {}, // unfinished review quiz / daily test by topic: { quiz: { date, T }, daily: { date, T } } (resumes, never restarts)
     skills: {},     // TEKS code -> { right, wrong, miss: [dates], learned: date the lesson was passed }
     mistakes: [],   // recent missed questions: { d, teks, prompt, given, show }
     log: [],        // star history: { d: date, r: reason, n: stars (negative = cashed out) }
@@ -77,6 +77,9 @@ function migrate(s) {
   s.settings.decks = Object.assign({}, d.settings.decks, s.settings.decks);
   s.streak = Object.assign({}, d.streak, s.streak);
   if (!s.streak.free) s.streak.free = {}; // week (Monday's date) -> free days used
+  // v1.6: one saved slot per scored topic (was a single slot)
+  if (!s.inProgress || typeof s.inProgress !== "object") s.inProgress = {};
+  else if (s.inProgress.T) s.inProgress = { [s.inProgress.T.topic]: s.inProgress };
   // v1.2: the two sample prizes from v1.0 are gone; real ones come from the family.
   s.prizes = (s.prizes || []).filter((p) => !["p1", "p2"].includes(p.id));
   return s;
@@ -94,8 +97,27 @@ function save() {
   catch (e) { toast("Couldn't save. Storage may be full."); }
 }
 function dayRec(ds = today()) {
-  if (!S.days[ds]) S.days[ds] = { reviewed: 0, newIntroduced: 0, reviewDone: false, tests: 0, goalDone: false };
-  return S.days[ds];
+  if (!S.days[ds]) {
+    S.days[ds] = { reviewed: 0, newIntroduced: 0, reviewDone: false, tests: 0, goalDone: false };
+    for (const [k, d] of Object.entries(S.days)) if (k !== ds) delete d.used; // used-question lists only matter today
+  }
+  const d = S.days[ds];
+  if (!d.best) d.best = { quiz: legacyBest(d, "quiz", ds), daily: legacyBest(d, "daily", ds) };
+  if (!d.used) d.used = { quiz: [], daily: [] };
+  return d;
+}
+// Best stars for days saved before v1.6, which only kept the first attempt.
+function legacyBest(d, topic, ds) {
+  if (topic === "daily") return d.testScore ? Number(String(d.testScore).split("/")[0]) * TEST_STAR_EACH : 0;
+  return (S.log || []).filter((e) => e.d === ds && String(e.r).startsWith("🧠 Review quiz")).reduce((a, e) => a + e.n, 0);
+}
+function getIP(topic) {
+  const ip = S.inProgress[topic];
+  return ip && ip.date === today() ? ip.T : null;
+}
+function setIP(topic, t) {
+  if (t) S.inProgress[topic] = { date: today(), T: t };
+  else delete S.inProgress[topic];
 }
 function addStars(n, reason) {
   if (n <= 0) return;
@@ -367,7 +389,7 @@ const VIEWS = {
     const d = dayRec();
     const streak = currentStreak();
     const goalDone = d.reviewDone && d.testDone;
-    const resumeQuiz = S.inProgress && S.inProgress.date === today() && S.inProgress.T.topic === "quiz";
+    const resumeQuiz = !!getIP("quiz");
     const free = freeDaysLeft();
     return `<div class="home">
       <div class="hello">
@@ -376,12 +398,14 @@ const VIEWS = {
       </div>
       <section class="card goal ${goalDone ? "done" : ""}">
         <h2>${goalDone ? "🎉 Today's goal: done!" : "🎯 Today's goal"}</h2>
-        <div class="goal-row ${d.reviewDone ? "ok" : ""}"><span class="check">${d.reviewDone ? "✓" : ""}</span>Daily Review: flashcards + 10-question quiz <span class="reward">up to 5 ⭐</span></div>
-        <div class="goal-row ${d.testDone ? "ok" : ""}"><span class="check">${d.testDone ? "✓" : ""}</span>Daily Test: 50 questions in 30 minutes <span class="reward">up to 50 ⭐</span></div>
+        <div class="goal-row ${d.reviewDone ? "ok" : ""}"><span class="check">${d.reviewDone ? "✓" : ""}</span><span class="gl">Daily Review: flashcards + 10-question quiz</span> <span class="reward">${d.reviewDone ? `best ${fmtNum(d.best.quiz)}/5 ⭐` : "up to 5 ⭐"}</span></div>
+        <div class="goal-row ${d.testDone ? "ok" : ""}"><span class="check">${d.testDone ? "✓" : ""}</span><span class="gl">Daily Test: 50 questions in 30 minutes</span> <span class="reward">${d.testDone ? `best ${fmtNum(d.best.daily)}/50 ⭐` : "up to 50 ⭐"}</span></div>
         <div class="goal-row bonus"><span class="check">🔥</span><span>${d.reviewDone ? "Streak safe today!" : `Review today to keep your streak. Free days left this week: <b>${free}</b>`}</span></div>
       </section>
       <div class="menu">
-        <button class="tile purple" data-act="startReview"><span class="ti">🃏</span><span>${resumeQuiz ? "Finish Review Quiz" : d.reviewDone ? "Extra Flashcards" : "Daily Review"}</span></button>
+        ${d.reviewDone && !resumeQuiz
+          ? `<button class="tile purple" data-act="retakeQuiz"><span class="ti">🧠</span><span>Retake Quiz</span><small class="tile-sub">best ${fmtNum(d.best.quiz)}/5 ⭐</small></button>`
+          : `<button class="tile purple" data-act="startReview"><span class="ti">🃏</span><span>${resumeQuiz ? "Finish Review Quiz" : "Daily Review"}</span></button>`}
         <button class="tile blue" data-go="testPick"><span class="ti">📝</span><span>Take a Test</span></button>
         <button class="tile green" data-go="practicePick"><span class="ti">🔁</span><span>Practice Cards</span></button>
         <button class="tile yellow" data-go="rewards"><span class="ti">⭐</span><span>My Stars</span></button>
@@ -426,10 +450,12 @@ const VIEWS = {
     };
     const entries = Object.entries(TOPICS);
     const d = dayRec();
-    const resume = S.inProgress && S.inProgress.date === today() && S.inProgress.T.topic === "daily";
-    const daily = d.testDone
-      ? `<div class="topic exam done"><span class="ti">✅</span><span class="tn">Daily Test done!<small>Come back tomorrow for the next one.</small></span><span class="best">${d.testScore || ""}</span></div>`
-      : `<button class="topic exam" data-test="daily"><span class="ti">🏫</span><span class="tn">${resume ? `Finish your Daily Test<small>Question ${S.inProgress.T.idx + 1} of ${S.inProgress.T.qs.length} · ⏱ ${fmtClock(S.inProgress.T.deadline - Date.now())} left (the clock keeps running)</small>` : `Daily Test<small>${TOPICS.daily.sub}</small>`}</span></button>`;
+    const ip = getIP("daily");
+    const daily = ip
+      ? `<button class="topic exam" data-test="daily"><span class="ti">🏫</span><span class="tn">Finish your Daily Test<small>Question ${ip.idx + 1} of ${ip.qs.length} · ⏱ ${fmtClock(ip.deadline - Date.now())} left (the clock keeps running)</small></span></button>`
+      : d.testDone
+        ? `<button class="topic exam" data-test="daily"><span class="ti">🔁</span><span class="tn">Retake the Daily Test<small>Best today: ${fmtNum(d.best.daily)} ⭐ · all new questions · only a higher score adds stars</small></span></button>`
+        : `<button class="topic exam" data-test="daily"><span class="ti">🏫</span><span class="tn">Daily Test<small>${TOPICS.daily.sub}</small></span></button>`;
     return `${header("Take a Test")}
       <div class="topic-list">${daily}</div>
       <h3 class="cat-h">Practice tests · no stars, answers shown as you go</h3>
@@ -480,7 +506,7 @@ const VIEWS = {
       ${T.deadline ? `<p class="note">⏱ Time used: ${fmtClock(used)} of ${TOPICS[T.topic].minutes}:00</p>` : ""}
       ${missed.length ? `<div class="card missed"><h2>Let's look at these again</h2>${missed.map((r) => `<div class="miss"><span class="you">You said ${esc(r.given)}</span><span>${esc(r.show)}</span></div>`).join("")}</div>` : ""}
       ${missed.length ? `<button class="btn big lessons-cta" data-go="lessons">📚 Lessons for what I missed</button>` : ""}
-      <div class="row">${T.points ? "" : `<button class="btn" data-test="${T.topic}">Try again</button>`}<button class="btn primary" data-go="home">Home</button></div>
+      <div class="row">${T.points ? `<button class="btn" data-act="${T.topic === "quiz" ? "retakeQuiz" : "retakeDaily"}">🔁 Retake (new questions)</button>` : `<button class="btn" data-test="${T.topic}">Try again</button>`}<button class="btn primary" data-go="home">Home</button></div>
     </div>`;
   },
 
@@ -533,6 +559,7 @@ const VIEWS = {
     const fam = (deck, label) => `<div class="fam-group"><h3>${DECKS[deck].emoji} ${label}</h3><div class="fams">${Array.from({ length: 11 }, (_, i) => i).filter((i) => !(deck === "div" && i === 0)).map((i) => `<button class="fam" data-practice="${deck}:${i}">${DECKS[deck].sym}${i}</button>`).join("")}<button class="fam all" data-practice="${deck}:all">All</button></div></div>`;
     return `${header("Practice Cards")}
       <p class="lead pad">Tap a card to flip it. Practice any table you like!</p>
+      ${dayRec().reviewDone ? `<div class="row"><button class="btn" data-act="extraReview">🃏 Extra flashcard review (no stars)</button></div>` : ""}
       ${fam("mul", "Times tables")}${fam("div", "Division")}${fam("add", "Addition")}${fam("sub", "Subtraction")}`;
   },
   practice() {
@@ -578,6 +605,7 @@ const VIEWS = {
           <div>🧠 Daily Review quiz (10 questions): <b>+½</b> per right answer, up to <b>5</b> a day</div>
           <div>🏫 Daily Test (50 questions, 30 minutes): <b>+1</b> per right answer, up to <b>50</b> a day</div>
           <div>🔥 Streak bonus: <b>+15</b> at 3 days, <b>+30</b> at 7, <b>+50</b> at 14, <b>+100</b> at 30. You get ${FREE_DAYS_PER_WEEK} free days a week that don't break your streak.</div>
+          <div>🔁 Retakes: take the quiz or the Daily Test again with <b>all new questions</b>. Only your <b>best score of the day</b> counts. Beat it and you get just the difference; a lower score doesn't take any stars away.</div>
           <div>🃏 Flashcards and practice tests don't earn stars, but they make you better at the Daily Test!</div>
         </div>
       </section>`;
@@ -688,7 +716,7 @@ function render() {
 
 /* ------------------------------------------------------------------ actions */
 function startReview() {
-  const q = resumable("quiz");
+  const q = getIP("quiz");
   if (q) { T = q; return resumeTest(); }
   const queue = buildReviewQueue();
   if (!queue.length) { toast("Turn on a flashcard deck in Grown-ups first."); return; }
@@ -733,7 +761,7 @@ function finishReview() {
   if (!R.extra) {
     toast("Flashcards done! Now a 10-question quiz. ½ ⭐ for each right answer!", 3500);
     T = newTest("quiz");
-    S.inProgress = { date: today(), T };
+    setIP("quiz", T);
     save();
     return go("test");
   }
@@ -741,10 +769,18 @@ function finishReview() {
   render();
 }
 function newTest(topic) {
+  const points = topic === "quiz" || topic === "daily"; // only these two earn stars
+  let qs;
+  if (points) {
+    // Never repeat a question from today's earlier attempts; remember these right away.
+    const d = dayRec();
+    qs = buildTest(topic, S.settings.testLength, new Set(d.used[topic]));
+    d.used[topic].push(...qs.map((q) => q.key));
+  } else qs = buildTest(topic, S.settings.testLength);
   return {
-    topic, exam: !!(TOPICS[topic] && TOPICS[topic].exam),
-    points: topic === "quiz" || topic === "daily", // only these two earn stars
-    qs: buildTest(topic, S.settings.testLength), idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [],
+    topic, exam: !!(TOPICS[topic] && TOPICS[topic].exam), points,
+    retake: topic === "quiz" ? dayRec().reviewDone : topic === "daily" ? dayRec().testDone : false,
+    qs, idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [],
     // Timed tests use a real-clock deadline, so closing the app doesn't pause the timer.
     deadline: TOPICS[topic] && TOPICS[topic].minutes ? Date.now() + TOPICS[topic].minutes * 60000 : null,
   };
@@ -775,10 +811,6 @@ setInterval(() => {
   const mins = Math.ceil(left / 60000);
   if ((mins === 5 || mins === 1) && T.warned !== mins && left > (mins - 1) * 60000 + 55000) { T.warned = mins; toast(`⏱ ${mins} minute${mins === 1 ? "" : "s"} left!`); }
 }, 1000);
-function resumable(topic) {
-  const ip = S.inProgress;
-  return ip && ip.date === today() && ip.T.topic === topic ? ip.T : null;
-}
 // Continue a saved quiz/test; if every question was already answered, score it now.
 function resumeTest() {
   view = "test";
@@ -789,10 +821,12 @@ function resumeTest() {
 }
 function startTest(topic) {
   if (topic === "daily") {
-    if (dayRec().testDone) { toast("You already did today's Daily Test. Come back tomorrow! 🌙"); return; }
-    T = resumable("daily");
-    if (!T) { T = newTest("daily"); S.inProgress = { date: today(), T }; save(); }
-    else return resumeTest();
+    T = getIP("daily");
+    if (T) return resumeTest();
+    T = newTest("daily");
+    setIP("daily", T);
+    save();
+    if (T.retake) toast(`All new questions! Your best today is ${fmtNum(dayRec().best.daily)} ⭐. Only a higher score adds stars.`, 4500);
     return go("test");
   }
   T = newTest(topic);
@@ -862,24 +896,30 @@ function finishTest() {
   }
   const n = T.qs.length, pct = T.correct / n, d = dayRec();
   let earned = 0;
-  if (T.topic === "quiz") {
-    if (!d.reviewDone) {
-      earned = T.correct * QUIZ_STAR_EACH;
-      addStars(earned, `🧠 Review quiz: ${T.correct}/${n}`);
+  if (T.points) {
+    // Best score of the day counts: a better retake adds only the difference, a lower one adds nothing.
+    const isQuiz = T.topic === "quiz";
+    const score = T.correct * (isQuiz ? QUIZ_STAR_EACH : TEST_STAR_EACH);
+    const prev = d.best[T.topic], first = isQuiz ? !d.reviewDone : !d.testDone;
+    const label = isQuiz ? "🧠 Review quiz" : "🏫 Daily Test";
+    if (first) {
+      earned = score;
+      addStars(score, `${label}: ${T.correct}/${n}`);
+    } else if (score > prev) {
+      earned = score - prev;
+      addStars(earned, `${label} retake: ${T.correct}/${n}, new best (was ${fmtNum(prev)})`);
+      T.notes.push(`🏆 New best today! You had ${fmtNum(prev)} ⭐, now ${fmtNum(score)} ⭐, so +${fmtNum(earned)} ⭐.`);
+    } else T.notes.push(`Your best today is still ${fmtNum(prev)} ⭐, so no new stars. Retake with new questions to beat it!`);
+    d.best[T.topic] = Math.max(prev, score);
+    if (isQuiz && first) {
       d.reviewDone = true;
       const bonus = bumpStreak();
       if (bonus) { earned += bonus; T.notes.push(`🔥 ${S.streak.count}-day streak bonus: +${bonus} ⭐`); }
       else T.notes.push(`🔥 Streak: ${S.streak.count} day${S.streak.count === 1 ? "" : "s"}. See you tomorrow!`);
     }
-  } else if (T.topic === "daily") {
-    if (!d.testDone) {
-      earned = T.correct * TEST_STAR_EACH;
-      addStars(earned, `🏫 Daily Test: ${T.correct}/${n}`);
-      d.testDone = true;
-      d.testScore = `${T.correct}/${n}`;
-    }
+    if (!isQuiz) { d.testDone = true; d.testScore = `${d.best.daily / TEST_STAR_EACH}/${n}`; }
+    setIP(T.topic, null);
   } else T.notes.push("Practice test, so no stars. The Daily Test and Review Quiz earn stars!");
-  if (T.points) S.inProgress = null;
   T.finishedAt = T.finishedAt || Date.now();
   S.tests.push({ date: today(), topic: T.topic, score: T.correct, total: n, secs: Math.round((Date.now() - T.start) / 1000) });
   if (S.tests.length > 500) S.tests = S.tests.slice(-500);
@@ -1002,6 +1042,18 @@ function importData(fileObj) {
 }
 
 const ACTIONS = {
+  retakeQuiz() {
+    T = getIP("quiz");
+    if (T) return resumeTest();
+    if (!dayRec().reviewDone) return startReview();
+    T = newTest("quiz");
+    setIP("quiz", T);
+    save();
+    toast(`All new questions! Your best today is ${fmtNum(dayRec().best.quiz)} ⭐. Only a higher score adds stars.`, 4500);
+    go("test");
+  },
+  retakeDaily() { startTest("daily"); },
+  extraReview() { startReview(); },
   lessonNext() { if (L.step < L.screens.length - 1) { L.step++; render(); window.scrollTo(0, 0); } },
   lessonPrev() { if (L.step > 0) { L.step--; render(); window.scrollTo(0, 0); } },
   lessonPractice() {

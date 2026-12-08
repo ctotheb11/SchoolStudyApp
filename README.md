@@ -6,7 +6,7 @@ It is built like our other phone apps: a plain HTML/CSS/JavaScript web app (PWA)
 ## What's in it
 
 - **Daily Review:** flashcards, then a **10-question quiz** mixing every topic. About 20 cards a day from the times tables, division facts and (optionally) addition and subtraction facts, typed on a big keypad. Missed cards come back later in the same review and again tomorrow; known cards come back after 2, 4, 7, then 14 days (spaced repetition). New facts are introduced a few a day, easiest families first. After the daily review is done, the button becomes "Extra Flashcards" (practice only).
-- **Daily Test:** **50 questions in 30 minutes**, from every topic, weighted like the STAAR reporting categories. **Once a day.** A countdown shows on screen (it turns red with 5 minutes left, with warnings at 5 and 1 minute). The timer runs on the real clock, so leaving or closing the app doesn't pause it. When time runs out the test ends, and unanswered questions count as wrong. No answers are shown until the end (like STAAR), then a score per category and the missed questions.
+- **Daily Test:** **50 questions in 30 minutes**, from every topic, weighted like the STAAR reporting categories. **Retakes allowed** with all-new questions; only the best score of the day counts (see below). A countdown shows on screen (it turns red with 5 minutes left, with warnings at 5 and 1 minute). The timer runs on the real clock, so leaving or closing the app doesn't pause it. When time runs out the test ends, and unanswered questions count as wrong. No answers are shown until the end (like STAAR), then a score per category and the missed questions.
 - **Lessons** (📚 on the home screen, with a red badge when lessons are waiting):
   - Every wrong answer (Review Quiz, Daily Test, practice tests, and missed times-table or division flashcards) is logged under its TEKS skill. Questions left blank when the timer runs out don't count.
   - **Lessons for you:** skills ranked by misses in the last 30 days.
@@ -31,7 +31,8 @@ It is built like our other phone apps: a plain HTML/CSS/JavaScript web app (PWA)
   | Daily Test (50 questions, 30 minutes) | 1 per right answer, **max 50 a day** |
   | Streak bonus (reaching 3 / 7 / 14 / 30 days) | +15 / +30 / +50 / +100 |
   | Flashcards, Practice Cards, topic practice tests | 0 |
-  - Only the first review quiz and the first Daily Test of the day earn stars. An unfinished quiz or test is saved and resumes where it left off, so it can't be restarted for a better score.
+  - **Retakes, best score counts:** after finishing, the Review Quiz and the Daily Test can each be retaken as often as wanted that day. Every retake uses **brand-new questions** (none repeat from that day's earlier attempts). Only the **best score of the day** counts: a better retake adds just the difference (e.g. 10/50, then 32/50 adds 22 more stars, for 32 total), and a lower one adds nothing and takes nothing away. So the daily maximums stay 5 and 50.
+  - An unfinished quiz or test is saved and resumes where it left off (the Daily Test timer keeps running), so it can't be restarted to dodge a bad start.
   - The streak counts days with a finished Daily Review. **2 free days per week** (Monday–Sunday, any days) can be missed without breaking it.
   - **My Stars** screen: balance, stars earned today / last 7 days / all-time, and how each star was earned.
   - **Cash-out prizes:** in-person rewards with a star cost. The child taps **Cash out**, the stars are deducted, and they show a grown-up. Prizes can be added in the Grown-ups area.
