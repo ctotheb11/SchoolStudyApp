@@ -476,7 +476,7 @@ const TOPICS = {
   geo: { cat: 3, name: "Shapes, Area & Perimeter", icon: "📐", gen: genGeo },
   time: { cat: 3, name: "Time Intervals", sub: "how long, when does it end", icon: "⏱️", gen: genTime },
   data: { cat: 4, name: "Graphs & Data", icon: "📊", gen: genData },
-  daily: { cat: 0, name: "Daily Test", sub: "50 questions from every topic · 1 ⭐ each · once a day", icon: "🏫", exam: true, length: 50 },
+  daily: { cat: 0, name: "Daily Test", sub: "50 questions · 30 minutes · 1 ⭐ each · once a day", icon: "🏫", exam: true, length: 50, minutes: 30 },
 };
 // Not shown in the test list: the 10-question quiz at the end of the daily review.
 const QUIZ = { name: "Review Quiz", icon: "🧠", length: 10 };

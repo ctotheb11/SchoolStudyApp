@@ -3,7 +3,7 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.3.0";
+const APP_VERSION = "1.4.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
@@ -339,7 +339,7 @@ const VIEWS = {
       <section class="card goal ${goalDone ? "done" : ""}">
         <h2>${goalDone ? "🎉 Today's goal: done!" : "🎯 Today's goal"}</h2>
         <div class="goal-row ${d.reviewDone ? "ok" : ""}"><span class="check">${d.reviewDone ? "✓" : ""}</span>Daily Review: flashcards + 10-question quiz <span class="reward">up to 5 ⭐</span></div>
-        <div class="goal-row ${d.testDone ? "ok" : ""}"><span class="check">${d.testDone ? "✓" : ""}</span>Daily Test: 50 questions <span class="reward">up to 50 ⭐</span></div>
+        <div class="goal-row ${d.testDone ? "ok" : ""}"><span class="check">${d.testDone ? "✓" : ""}</span>Daily Test: 50 questions in 30 minutes <span class="reward">up to 50 ⭐</span></div>
         <div class="goal-row bonus"><span class="check">🔥</span><span>${d.reviewDone ? "Streak safe today!" : `Review today to keep your streak. Free days left this week: <b>${free}</b>`}</span></div>
       </section>
       <div class="menu">
@@ -390,7 +390,7 @@ const VIEWS = {
     const resume = S.inProgress && S.inProgress.date === today() && S.inProgress.T.topic === "daily";
     const daily = d.testDone
       ? `<div class="topic exam done"><span class="ti">✅</span><span class="tn">Daily Test done!<small>Come back tomorrow for the next one.</small></span><span class="best">${d.testScore || ""}</span></div>`
-      : `<button class="topic exam" data-test="daily"><span class="ti">🏫</span><span class="tn">${resume ? `Finish your Daily Test<small>Question ${S.inProgress.T.idx + 1} of ${S.inProgress.T.qs.length}</small>` : `Daily Test<small>${TOPICS.daily.sub}</small>`}</span></button>`;
+      : `<button class="topic exam" data-test="daily"><span class="ti">🏫</span><span class="tn">${resume ? `Finish your Daily Test<small>Question ${S.inProgress.T.idx + 1} of ${S.inProgress.T.qs.length} · ⏱ ${fmtClock(S.inProgress.T.deadline - Date.now())} left (the clock keeps running)</small>` : `Daily Test<small>${TOPICS.daily.sub}</small>`}</span></button>`;
     return `${header("Take a Test")}
       <div class="topic-list">${daily}</div>
       <h3 class="cat-h">Practice tests · no stars, answers shown as you go</h3>
@@ -416,6 +416,7 @@ const VIEWS = {
     return `${header(`${info.icon} ${info.name}`, T.topic === "quiz" ? "home" : "testPick")}
       <div class="progress"><div style="width:${pct}%"></div></div>
       <div class="count">Question ${T.idx + 1} of ${T.qs.length}${T.exam ? " · answers shown at the end" : ""}${T.topic === "quiz" ? " · ½ ⭐ each" : ""}</div>
+      ${T.deadline ? `<div class="timer-wrap"><span id="timer" class="timer ${T.deadline - Date.now() <= 300000 ? "low" : ""}">⏱ ${fmtClock(T.deadline - Date.now())}</span></div>` : ""}
       <div class="question" id="question">${q.prompt}</div>
       <div id="feedback" class="feedback"></div>
       ${answerArea}`;
@@ -423,7 +424,8 @@ const VIEWS = {
   testDone() {
     const pct = Math.round((T.correct / T.qs.length) * 100);
     const msg = pct === 100 ? "Perfect score! You're a math star! 🌟" : pct >= 80 ? "Awesome work! 💪" : pct >= 60 ? "Good job! Keep practicing! 👍" : "Nice try! Practice makes progress. 🌱";
-    const missed = T.results.filter((r) => !r.ok);
+    const missed = T.results.filter((r) => !r.ok && !r.unanswered);
+    const used = T.deadline ? Math.min(T.finishedAt || Date.now(), T.deadline) - (T.deadline - TOPICS[T.topic].minutes * 60000) : 0;
     return `<div class="center-screen">
       <div class="score-ring" style="--p:${pct}"><span>${T.correct}/${T.qs.length}</span></div>
       <h1 class="title">${msg}</h1>
@@ -435,6 +437,7 @@ const VIEWS = {
         const ok = rs.filter((r) => r.ok).length;
         return `<div class="trow"><span>${c.name}</span><b>${ok}/${rs.length}</b></div>`;
       }).join("")}</div>` : ""}
+      ${T.deadline ? `<p class="note">⏱ Time used: ${fmtClock(used)} of ${TOPICS[T.topic].minutes}:00</p>` : ""}
       ${missed.length ? `<div class="card missed"><h2>Let's look at these again</h2>${missed.map((r) => `<div class="miss"><span class="you">You said ${esc(r.given)}</span><span>${esc(r.show)}</span></div>`).join("")}</div>` : ""}
       <div class="row">${T.points ? "" : `<button class="btn" data-test="${T.topic}">Try again</button>`}<button class="btn primary" data-go="home">Home</button></div>
     </div>`;
@@ -488,7 +491,7 @@ const VIEWS = {
         <h2>Ways to earn</h2>
         <div class="earn-list">
           <div>🧠 Daily Review quiz (10 questions): <b>+½</b> per right answer, up to <b>5</b> a day</div>
-          <div>🏫 Daily Test (50 questions): <b>+1</b> per right answer, up to <b>50</b> a day</div>
+          <div>🏫 Daily Test (50 questions, 30 minutes): <b>+1</b> per right answer, up to <b>50</b> a day</div>
           <div>🔥 Streak bonus: <b>+15</b> at 3 days, <b>+30</b> at 7, <b>+50</b> at 14, <b>+100</b> at 30. You get ${FREE_DAYS_PER_WEEK} free days a week that don't break your streak.</div>
           <div>🃏 Flashcards and practice tests don't earn stars, but they make you better at the Daily Test!</div>
         </div>
@@ -651,8 +654,36 @@ function newTest(topic) {
     topic, exam: !!(TOPICS[topic] && TOPICS[topic].exam),
     points: topic === "quiz" || topic === "daily", // only these two earn stars
     qs: buildTest(topic, S.settings.testLength), idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [],
+    // Timed tests use a real-clock deadline, so closing the app doesn't pause the timer.
+    deadline: TOPICS[topic] && TOPICS[topic].minutes ? Date.now() + TOPICS[topic].minutes * 60000 : null,
   };
 }
+const fmtClock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// Time ran out: every unanswered question counts as wrong, then the test is scored.
+function timeUp() {
+  if (!T || T.idx >= T.qs.length) return;
+  const left = T.qs.length - T.idx;
+  for (; T.idx < T.qs.length; T.idx++) {
+    const q = T.qs[T.idx];
+    T.results.push({ ok: false, unanswered: true, given: "no answer", show: q.show, cat: q.teks ? topicOfTeks(q.teks) : 0, teks: q.teks });
+  }
+  T.timedOut = left;
+  T.notes.push(`⏰ Time's up! ${left} question${left === 1 ? " wasn't" : "s weren't"} answered.`);
+  locked = false;
+  view = "test";
+  finishTest();
+  sndWrong();
+}
+// Ticks the on-screen countdown and ends the test at the deadline.
+setInterval(() => {
+  if (view !== "test" || !T || !T.deadline || T.idx >= T.qs.length) return;
+  const left = T.deadline - Date.now();
+  if (left <= 0) return timeUp();
+  const el = $("#timer");
+  if (el) { el.textContent = `⏱ ${fmtClock(left)}`; el.classList.toggle("low", left <= 5 * 60000); }
+  const mins = Math.ceil(left / 60000);
+  if ((mins === 5 || mins === 1) && T.warned !== mins && left > (mins - 1) * 60000 + 55000) { T.warned = mins; toast(`⏱ ${mins} minute${mins === 1 ? "" : "s"} left!`); }
+}, 1000);
 function resumable(topic) {
   const ip = S.inProgress;
   return ip && ip.date === today() && ip.T.topic === topic ? ip.T : null;
@@ -661,6 +692,7 @@ function resumable(topic) {
 function resumeTest() {
   view = "test";
   if (T.idx >= T.qs.length) return finishTest();
+  if (T.deadline && Date.now() >= T.deadline) return timeUp();
   toast(`Welcome back! Picking up at question ${T.idx + 1}.`);
   go("test");
 }
@@ -747,6 +779,7 @@ function finishTest() {
     }
   } else T.notes.push("Practice test, so no stars. The Daily Test and Review Quiz earn stars!");
   if (T.points) S.inProgress = null;
+  T.finishedAt = T.finishedAt || Date.now();
   S.tests.push({ date: today(), topic: T.topic, score: T.correct, total: n, secs: Math.round((Date.now() - T.start) / 1000) });
   if (S.tests.length > 500) S.tests = S.tests.slice(-500);
   d.tests++;

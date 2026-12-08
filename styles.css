@@ -295,3 +295,9 @@ h1, h2, h3 { margin: 0; }
 .trow b.neg { color: #B91C1C; }
 .earn-list { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
 .prizes { display: flex; flex-direction: column; gap: 10px; }
+
+/* v1.4: test timer */
+.timer-wrap { text-align: center; margin: -4px 0 10px; }
+.timer { display: inline-block; background: #fff; border-radius: 999px; padding: 6px 16px; font-weight: 800; font-size: 1.15rem; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
+.timer.low { background: #FEE2E2; color: #B91C1C; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.06); } }
