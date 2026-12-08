@@ -476,27 +476,30 @@ const TOPICS = {
   geo: { cat: 3, name: "Shapes, Area & Perimeter", icon: "📐", gen: genGeo },
   time: { cat: 3, name: "Time Intervals", sub: "how long, when does it end", icon: "⏱️", gen: genTime },
   data: { cat: 4, name: "Graphs & Data", icon: "📊", gen: genData },
-  staar: { cat: 0, name: "STAAR Practice", sub: "20 questions from every topic", icon: "🏫", exam: true, length: 20 },
+  daily: { cat: 0, name: "Daily Test", sub: "50 questions from every topic · 1 ⭐ each · once a day", icon: "🏫", exam: true, length: 50 },
 };
+// Not shown in the test list: the 10-question quiz at the end of the daily review.
+const QUIZ = { name: "Review Quiz", icon: "🧠", length: 10 };
 // Older saved test results may use these topic ids.
-const LEGACY_TOPICS = { mixed: { name: "Mix of Everything", icon: "🎲" } };
+const LEGACY_TOPICS = { mixed: { name: "Mix of Everything", icon: "🎲" }, staar: { name: "STAAR Practice", icon: "🏫" }, quiz: QUIZ };
 const topicInfo = (k) => TOPICS[k] || LEGACY_TOPICS[k] || { name: k, icon: "📝" };
 
+// A mix across all four STAAR reporting categories, in proportion to their weight.
+function mixedGens(n) {
+  const gens = [];
+  for (const c of CATEGORIES) {
+    const pool = shuffle(Object.values(TOPICS).filter((x) => x.cat === c.id));
+    const count = Math.round(n * c.weight);
+    for (let i = 0; i < count; i++) gens.push(pool[i % pool.length].gen);
+  }
+  while (gens.length < n) gens.push(TOPICS.mul.gen);
+  return shuffle(gens.slice(0, n));
+}
 function buildTest(topic, n) {
-  const t = TOPICS[topic];
   let gens;
-  if (t.exam) {
-    n = t.length;
-    // Fill each reporting category in proportion to its weight, then shuffle.
-    gens = [];
-    for (const c of CATEGORIES) {
-      const pool = Object.values(TOPICS).filter((x) => x.cat === c.id);
-      const count = Math.round(n * c.weight);
-      for (let i = 0; i < count; i++) gens.push(pool[i % pool.length].gen);
-    }
-    while (gens.length < n) gens.push(TOPICS.mul.gen);
-    gens = shuffle(gens.slice(0, n));
-  } else gens = Array(n).fill(t.gen);
+  if (topic === "quiz") gens = mixedGens(QUIZ.length);
+  else if (TOPICS[topic].exam) gens = mixedGens(TOPICS[topic].length);
+  else gens = Array(n).fill(TOPICS[topic].gen);
   const qs = [], keys = new Set();
   for (const g of gens) {
     for (let tries = 0; tries < 30; tries++) {

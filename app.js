@@ -3,11 +3,15 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.3.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
 const MASTERED_BOX = 4;
+// Points: the review quiz gives ½ star per right answer (5 for 10/10); the daily test 1 star per right answer.
+const QUIZ_STAR_EACH = 0.5;
+const TEST_STAR_EACH = 1;
+const FREE_DAYS_PER_WEEK = 2; // days a week that can be skipped without breaking the streak
 
 /* ------------------------------------------------------------------ utilities */
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -44,10 +48,11 @@ function defaultState() {
     name: "",
     stars: 0,
     lifetimeStars: 0,
-    streak: { count: 0, best: 0, last: null },
+    streak: { count: 0, best: 0, last: null, free: {} },
     cards: {},      // card id -> { box, due, right, wrong, last }
     days: {},       // "YYYY-MM-DD" -> { reviewed, newIntroduced, reviewDone, tests, goalDone }
     tests: [],      // { date, topic, score, total, secs }
+    inProgress: null, // unfinished review quiz or daily test: { date, T } (resumes, so it can't be restarted for a better score)
     log: [],        // star history: { d: date, r: reason, n: stars (negative = cashed out) }
     prizes: [],     // in-person rewards to cash out: { id, name, cost }
     redemptions: [], // { date, name, cost }
@@ -69,6 +74,7 @@ function migrate(s) {
   s.settings = Object.assign({}, d.settings, s.settings);
   s.settings.decks = Object.assign({}, d.settings.decks, s.settings.decks);
   s.streak = Object.assign({}, d.streak, s.streak);
+  if (!s.streak.free) s.streak.free = {}; // week (Monday's date) -> free days used
   // v1.2: the two sample prizes from v1.0 are gone; real ones come from the family.
   s.prizes = (s.prizes || []).filter((p) => !["p1", "p2"].includes(p.id));
   return s;
@@ -97,10 +103,31 @@ function addStars(n, reason) {
   if (S.log.length > 400) S.log = S.log.slice(-400);
 }
 const starsSince = (ds) => S.log.filter((e) => e.n > 0 && e.d >= ds).reduce((a, e) => a + e.n, 0);
+/* ---- streak with free days: up to FREE_DAYS_PER_WEEK missed days per Monday–Sunday week don't break it ---- */
+function weekKey(ds) {
+  const [y, m, d] = ds.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return addDays(ds, -((dt.getDay() + 6) % 7));
+}
+// Days between the last review day and `upTo` (exclusive) that were missed, grouped by week.
+function missedByWeek(upTo) {
+  const out = {};
+  if (!S.streak.last) return out;
+  for (let ds = addDays(S.streak.last, 1); ds < upTo; ds = addDays(ds, 1)) out[weekKey(ds)] = (out[weekKey(ds)] || 0) + 1;
+  return out;
+}
+function streakAlive(upTo = today()) {
+  if (!S.streak.last) return false;
+  return Object.entries(missedByWeek(upTo)).every(([wk, n]) => (S.streak.free[wk] || 0) + n <= FREE_DAYS_PER_WEEK);
+}
 function currentStreak() {
-  const t = today();
-  if (S.streak.last === t || S.streak.last === addDays(t, -1)) return S.streak.count;
-  return 0;
+  if (S.streak.last === today()) return S.streak.count;
+  return streakAlive() ? S.streak.count : 0;
+}
+function freeDaysLeft() {
+  const wk = weekKey(today());
+  const used = (S.streak.free[wk] || 0) + (streakAlive() ? missedByWeek(today())[wk] || 0 : 0);
+  return Math.max(0, FREE_DAYS_PER_WEEK - used);
 }
 
 /* ------------------------------------------------------------------ flashcard decks */
@@ -184,22 +211,23 @@ const STREAK_BONUS = { 3: 15, 7: 30, 14: 50, 30: 100 };
 function bumpStreak() {
   const t = today();
   if (S.streak.last === t) return 0;
-  S.streak.count = S.streak.last === addDays(t, -1) ? S.streak.count + 1 : 1;
+  if (streakAlive(t)) {
+    for (const [wk, n] of Object.entries(missedByWeek(t))) S.streak.free[wk] = (S.streak.free[wk] || 0) + n;
+    S.streak.count++;
+  } else S.streak.count = 1;
   S.streak.last = t;
+  // keep only recent weeks
+  for (const wk of Object.keys(S.streak.free)) if (wk < addDays(t, -56)) delete S.streak.free[wk];
   S.streak.best = Math.max(S.streak.best, S.streak.count);
   const bonus = STREAK_BONUS[S.streak.count] || 0;
   addStars(bonus, `🔥 ${S.streak.count}-day streak bonus`);
   return bonus;
 }
-// Returns bonus stars if today's goal (review + test) just got completed.
+// Today's goal = daily review (flashcards + quiz) and the daily test. No stars of its own.
 function checkDailyGoal() {
   const d = dayRec();
-  if (!d.goalDone && d.reviewDone && d.tests >= 1) {
-    d.goalDone = true;
-    addStars(10, "🎯 Daily goal complete");
-    return 10;
-  }
-  return 0;
+  if (!d.goalDone && d.reviewDone && d.testDone) { d.goalDone = true; return true; }
+  return false;
 }
 
 /* ------------------------------------------------------------------ sound + effects */
@@ -300,7 +328,9 @@ const VIEWS = {
   home() {
     const d = dayRec();
     const streak = currentStreak();
-    const goalDone = d.reviewDone && d.tests >= 1;
+    const goalDone = d.reviewDone && d.testDone;
+    const resumeQuiz = S.inProgress && S.inProgress.date === today() && S.inProgress.T.topic === "quiz";
+    const free = freeDaysLeft();
     return `<div class="home">
       <div class="hello">
         <div><div class="hi">Hi, ${esc(S.name || "friend")}! 👋</div><div class="sub">${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</div></div>
@@ -308,12 +338,12 @@ const VIEWS = {
       </div>
       <section class="card goal ${goalDone ? "done" : ""}">
         <h2>${goalDone ? "🎉 Today's goal: done!" : "🎯 Today's goal"}</h2>
-        <div class="goal-row ${d.reviewDone ? "ok" : ""}"><span class="check">${d.reviewDone ? "✓" : ""}</span>Do your daily flashcard review <span class="reward">+10 ⭐</span></div>
-        <div class="goal-row ${d.tests >= 1 ? "ok" : ""}"><span class="check">${d.tests >= 1 ? "✓" : ""}</span>Finish a test <span class="reward">+⭐</span></div>
-        <div class="goal-row bonus ${goalDone ? "ok" : ""}"><span class="check">${goalDone ? "✓" : ""}</span>Do both for a bonus <span class="reward">+10 ⭐</span></div>
+        <div class="goal-row ${d.reviewDone ? "ok" : ""}"><span class="check">${d.reviewDone ? "✓" : ""}</span>Daily Review: flashcards + 10-question quiz <span class="reward">up to 5 ⭐</span></div>
+        <div class="goal-row ${d.testDone ? "ok" : ""}"><span class="check">${d.testDone ? "✓" : ""}</span>Daily Test: 50 questions <span class="reward">up to 50 ⭐</span></div>
+        <div class="goal-row bonus"><span class="check">🔥</span><span>${d.reviewDone ? "Streak safe today!" : `Review today to keep your streak. Free days left this week: <b>${free}</b>`}</span></div>
       </section>
       <div class="menu">
-        <button class="tile purple" data-act="startReview"><span class="ti">🃏</span><span>${d.reviewDone ? "Extra Review" : "Daily Review"}</span></button>
+        <button class="tile purple" data-act="startReview"><span class="ti">🃏</span><span>${resumeQuiz ? "Finish Review Quiz" : d.reviewDone ? "Extra Flashcards" : "Daily Review"}</span></button>
         <button class="tile blue" data-go="testPick"><span class="ti">📝</span><span>Take a Test</span></button>
         <button class="tile green" data-go="practicePick"><span class="ti">🔁</span><span>Practice Cards</span></button>
         <button class="tile yellow" data-go="rewards"><span class="ti">⭐</span><span>My Stars</span></button>
@@ -344,8 +374,7 @@ const VIEWS = {
       <div class="logo">🎉</div>
       <h1 class="title">Review complete!</h1>
       <p class="lead">${R.firstTry} of ${R.total} right on the first try.</p>
-      ${R.earned ? `<div class="earned">+${R.earned} ⭐</div>` : `<p class="muted">Extra reviews help your brain, even without stars!</p>`}
-      ${R.notes.map((n) => `<p class="note">${n}</p>`).join("")}
+      <p class="muted">Extra flashcards help your brain grow, even without stars!</p>
       <button class="btn big primary" data-go="home">Back home</button>
     </div>`;
   },
@@ -357,9 +386,14 @@ const VIEWS = {
       return `<button class="topic ${t.exam ? "exam" : ""}" data-test="${k}"><span class="ti">${t.icon}</span><span class="tn">${t.name}${t.sub ? `<small>${t.sub}</small>` : ""}</span>${last ? `<span class="best">${last.score}/${last.total}</span>` : ""}</button>`;
     };
     const entries = Object.entries(TOPICS);
+    const d = dayRec();
+    const resume = S.inProgress && S.inProgress.date === today() && S.inProgress.T.topic === "daily";
+    const daily = d.testDone
+      ? `<div class="topic exam done"><span class="ti">✅</span><span class="tn">Daily Test done!<small>Come back tomorrow for the next one.</small></span><span class="best">${d.testScore || ""}</span></div>`
+      : `<button class="topic exam" data-test="daily"><span class="ti">🏫</span><span class="tn">${resume ? `Finish your Daily Test<small>Question ${S.inProgress.T.idx + 1} of ${S.inProgress.T.qs.length}</small>` : `Daily Test<small>${TOPICS.daily.sub}</small>`}</span></button>`;
     return `${header("Take a Test")}
-      <p class="lead pad">Pick a test. You get a ⭐ for every right answer, plus bonus stars for 80% or more!</p>
-      <div class="topic-list">${entries.filter(([, t]) => t.exam).map(btn).join("")}</div>
+      <div class="topic-list">${daily}</div>
+      <h3 class="cat-h">Practice tests · no stars, answers shown as you go</h3>
       ${CATEGORIES.map((c) => `<h3 class="cat-h">${c.name}</h3><div class="topic-list">${entries.filter(([, t]) => t.cat === c.id).map(btn).join("")}</div>`).join("")}`;
   },
   test() {
@@ -378,9 +412,10 @@ const VIEWS = {
     } else {
       answerArea = `<div class="answer-box"><span class="entry ${input ? "" : "empty"}">${input || "type your answer"}</span></div>${keypad()}`;
     }
-    return `${header(`${TOPICS[T.topic].icon} ${TOPICS[T.topic].name}`, "testPick")}
+    const info = topicInfo(T.topic);
+    return `${header(`${info.icon} ${info.name}`, T.topic === "quiz" ? "home" : "testPick")}
       <div class="progress"><div style="width:${pct}%"></div></div>
-      <div class="count">Question ${T.idx + 1} of ${T.qs.length}${T.exam ? " · answers shown at the end" : ""}</div>
+      <div class="count">Question ${T.idx + 1} of ${T.qs.length}${T.exam ? " · answers shown at the end" : ""}${T.topic === "quiz" ? " · ½ ⭐ each" : ""}</div>
       <div class="question" id="question">${q.prompt}</div>
       <div id="feedback" class="feedback"></div>
       ${answerArea}`;
@@ -392,16 +427,16 @@ const VIEWS = {
     return `<div class="center-screen">
       <div class="score-ring" style="--p:${pct}"><span>${T.correct}/${T.qs.length}</span></div>
       <h1 class="title">${msg}</h1>
-      <div class="earned">+${T.earned} ⭐</div>
+      ${T.earned ? `<div class="earned">+${fmtNum(T.earned)} ⭐</div>` : ""}
       ${T.notes.map((n) => `<p class="note">${n}</p>`).join("")}
-      ${T.exam ? `<div class="card missed"><h2>By STAAR category</h2>${CATEGORIES.map((c) => {
+      ${T.exam || T.topic === "quiz" ? `<div class="card missed"><h2>By STAAR category</h2>${CATEGORIES.map((c) => {
         const rs = T.results.filter((r) => r.cat === c.id);
         if (!rs.length) return "";
         const ok = rs.filter((r) => r.ok).length;
         return `<div class="trow"><span>${c.name}</span><b>${ok}/${rs.length}</b></div>`;
       }).join("")}</div>` : ""}
       ${missed.length ? `<div class="card missed"><h2>Let's look at these again</h2>${missed.map((r) => `<div class="miss"><span class="you">You said ${esc(r.given)}</span><span>${esc(r.show)}</span></div>`).join("")}</div>` : ""}
-      <div class="row"><button class="btn" data-test="${T.topic}">Try again</button><button class="btn primary" data-go="home">Home</button></div>
+      <div class="row">${T.points ? "" : `<button class="btn" data-test="${T.topic}">Try again</button>`}<button class="btn primary" data-go="home">Home</button></div>
     </div>`;
   },
 
@@ -452,11 +487,10 @@ const VIEWS = {
       <section class="card">
         <h2>Ways to earn</h2>
         <div class="earn-list">
-          <div>🃏 Daily review: <b>+1</b> per first-try card, <b>+10</b> for finishing</div>
-          <div>📝 Tests: <b>+1</b> per right answer, <b>+5</b> for 80%, <b>+5</b> more for 100%</div>
-          <div>🏫 Full STAAR Practice: <b>+10</b> extra</div>
-          <div>🎯 Review + a test on the same day: <b>+10</b></div>
-          <div>🔥 Streaks: <b>+15</b> at 3 days, <b>+30</b> at 7, <b>+50</b> at 14, <b>+100</b> at 30</div>
+          <div>🧠 Daily Review quiz (10 questions): <b>+½</b> per right answer, up to <b>5</b> a day</div>
+          <div>🏫 Daily Test (50 questions): <b>+1</b> per right answer, up to <b>50</b> a day</div>
+          <div>🔥 Streak bonus: <b>+15</b> at 3 days, <b>+30</b> at 7, <b>+50</b> at 14, <b>+100</b> at 30. You get ${FREE_DAYS_PER_WEEK} free days a week that don't break your streak.</div>
+          <div>🃏 Flashcards and practice tests don't earn stars, but they make you better at the Daily Test!</div>
         </div>
       </section>`;
   },
@@ -566,6 +600,8 @@ function render() {
 
 /* ------------------------------------------------------------------ actions */
 function startReview() {
+  const q = resumable("quiz");
+  if (q) { T = q; return resumeTest(); }
   const queue = buildReviewQueue();
   if (!queue.length) { toast("Turn on a flashcard deck in Grown-ups first."); return; }
   R = { queue, idx: 0, total: queue.length, finished: 0, missed: new Set(), firstTry: 0, extra: dayRec().reviewDone, earned: 0, notes: [] };
@@ -598,25 +634,45 @@ function submitReview() {
     R.queue.splice(pos, 0, c);
   }
 }
+// Flashcards done: the first review of the day continues to the 10-question quiz. Extra flashcards just end.
 function finishReview() {
-  const d = dayRec();
-  if (!d.reviewDone) {
-    d.reviewDone = true;
-    R.earned = R.firstTry + 10;
-    addStars(R.earned, `🃏 Daily review (${R.firstTry} right on first try + 10)`);
-    const streakBonus = bumpStreak();
-    if (streakBonus) { R.earned += streakBonus; R.notes.push(`🔥 ${S.streak.count}-day streak bonus: +${streakBonus} ⭐`); }
-    else R.notes.push(`🔥 Streak: ${S.streak.count} day${S.streak.count === 1 ? "" : "s"}. Come back tomorrow!`);
-    const g = checkDailyGoal();
-    if (g) { R.earned += g; R.notes.push("🎯 Daily goal complete: +10 bonus ⭐"); }
-    confetti(); sndWin();
+  if (!R.extra) {
+    toast("Flashcards done! Now a 10-question quiz. ½ ⭐ for each right answer!", 3500);
+    T = newTest("quiz");
+    S.inProgress = { date: today(), T };
+    save();
+    return go("test");
   }
-  save();
   view = "review";
   render();
 }
+function newTest(topic) {
+  return {
+    topic, exam: !!(TOPICS[topic] && TOPICS[topic].exam),
+    points: topic === "quiz" || topic === "daily", // only these two earn stars
+    qs: buildTest(topic, S.settings.testLength), idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [],
+  };
+}
+function resumable(topic) {
+  const ip = S.inProgress;
+  return ip && ip.date === today() && ip.T.topic === topic ? ip.T : null;
+}
+// Continue a saved quiz/test; if every question was already answered, score it now.
+function resumeTest() {
+  view = "test";
+  if (T.idx >= T.qs.length) return finishTest();
+  toast(`Welcome back! Picking up at question ${T.idx + 1}.`);
+  go("test");
+}
 function startTest(topic) {
-  T = { topic, exam: !!TOPICS[topic].exam, qs: buildTest(topic, S.settings.testLength), idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [] };
+  if (topic === "daily") {
+    if (dayRec().testDone) { toast("You already did today's Daily Test. Come back tomorrow! 🌙"); return; }
+    T = resumable("daily");
+    if (!T) { T = newTest("daily"); S.inProgress = { date: today(), T }; save(); }
+    else return resumeTest();
+    return go("test");
+  }
+  T = newTest(topic);
   go("test");
 }
 function answerTest(given) {
@@ -630,9 +686,13 @@ function answerTest(given) {
   const cat = q.teks ? topicOfTeks(q.teks) : 0;
   T.results.push({ ok, given: Array.isArray(given) ? (given.join(", ") || "nothing") : String(given), show: q.show, cat, teks: q.teks });
   if (ok) T.correct++;
+  // Move on and save in one step (T is S.inProgress.T for scored tests), so closing the app can't replay a question.
+  T.idx++;
+  T.picked = [];
+  if (T.points) save();
   if (T.exam) {
     // STAAR-style: no feedback until the end.
-    T.idx++; T.picked = []; input = ""; locked = false;
+    input = ""; locked = false;
     if (T.idx >= T.qs.length) finishTest(); else render();
     return;
   }
@@ -655,8 +715,6 @@ function answerTest(given) {
     b.disabled = true;
   });
   setTimeout(() => {
-    T.idx++;
-    T.picked = [];
     input = "";
     locked = false;
     if (T.idx >= T.qs.length) finishTest();
@@ -669,20 +727,33 @@ function topicOfTeks(teks) {
   return { 2: 1, 3: 1, 4: 2, 5: 2, 6: 3, 7: 3, 8: 4, 9: 4 }[strand] || 0;
 }
 function finishTest() {
-  const n = T.qs.length, pct = T.correct / n;
-  let earned = T.correct;
-  if (pct >= 0.8) { earned += 5; T.notes.push("💪 80% or better: +5 bonus ⭐"); }
-  if (pct === 1) { earned += 5; T.notes.push("💯 Perfect score: +5 more ⭐"); }
-  if (T.exam) { earned += 10; T.notes.push("🏫 Finished a full STAAR practice: +10 ⭐"); }
-  addStars(earned, `${TOPICS[T.topic].icon} ${TOPICS[T.topic].name} test: ${T.correct}/${n}`);
+  const n = T.qs.length, pct = T.correct / n, d = dayRec();
+  let earned = 0;
+  if (T.topic === "quiz") {
+    if (!d.reviewDone) {
+      earned = T.correct * QUIZ_STAR_EACH;
+      addStars(earned, `🧠 Review quiz: ${T.correct}/${n}`);
+      d.reviewDone = true;
+      const bonus = bumpStreak();
+      if (bonus) { earned += bonus; T.notes.push(`🔥 ${S.streak.count}-day streak bonus: +${bonus} ⭐`); }
+      else T.notes.push(`🔥 Streak: ${S.streak.count} day${S.streak.count === 1 ? "" : "s"}. See you tomorrow!`);
+    }
+  } else if (T.topic === "daily") {
+    if (!d.testDone) {
+      earned = T.correct * TEST_STAR_EACH;
+      addStars(earned, `🏫 Daily Test: ${T.correct}/${n}`);
+      d.testDone = true;
+      d.testScore = `${T.correct}/${n}`;
+    }
+  } else T.notes.push("Practice test, so no stars. The Daily Test and Review Quiz earn stars!");
+  if (T.points) S.inProgress = null;
   S.tests.push({ date: today(), topic: T.topic, score: T.correct, total: n, secs: Math.round((Date.now() - T.start) / 1000) });
   if (S.tests.length > 500) S.tests = S.tests.slice(-500);
-  dayRec().tests++;
-  const g = checkDailyGoal();
-  if (g) { earned += g; T.notes.push("🎯 Daily goal complete: +10 bonus ⭐"); }
+  d.tests++;
+  if (checkDailyGoal()) T.notes.push("🎉 Daily Review and Daily Test both done today. Awesome!");
   T.earned = earned;
   save();
-  if (pct >= 0.8 || g) { confetti(); sndWin(); }
+  if (pct >= 0.8 || d.goalDone) { confetti(); sndWin(); }
   render();
 }
 function startPractice(spec) {
