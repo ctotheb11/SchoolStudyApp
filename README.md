@@ -7,6 +7,12 @@ It is built like our other phone apps: a plain HTML/CSS/JavaScript web app (PWA)
 
 - **Daily Review:** flashcards, then a **10-question quiz** mixing every topic. About 20 cards a day from the times tables, division facts and (optionally) addition and subtraction facts, typed on a big keypad. Missed cards come back later in the same review and again tomorrow; known cards come back after 2, 4, 7, then 14 days (spaced repetition). New facts are introduced a few a day, easiest families first. After the daily review is done, the button becomes "Extra Flashcards" (practice only).
 - **Daily Test:** **50 questions in 30 minutes**, from every topic, weighted like the STAAR reporting categories. **Once a day.** A countdown shows on screen (it turns red with 5 minutes left, with warnings at 5 and 1 minute). The timer runs on the real clock, so leaving or closing the app doesn't pause it. When time runs out the test ends, and unanswered questions count as wrong. No answers are shown until the end (like STAAR), then a score per category and the missed questions.
+- **Lessons** (📚 on the home screen, with a red badge when lessons are waiting):
+  - Every wrong answer (Review Quiz, Daily Test, practice tests, and missed times-table or division flashcards) is logged under its TEKS skill. Questions left blank when the timer runs out don't count.
+  - **Lessons for you:** skills ranked by misses in the last 30 days.
+  - **Mistakes to review:** the last 10 missed questions with the correct answer, the question itself, and a "Learn this" button.
+  - **All lessons:** 26 short lessons covering every skill in the app, grouped by STAAR category. Each has 2–3 screens with pictures and a worked example, then 5 practice questions on that exact skill.
+  - Getting **4 of 5** right checks the lesson off, and it drops off "Lessons for you" until it's missed again. Lessons don't earn stars.
 - **Practice Cards:** free flip-through of any times table or fact family, no scoring.
 - **Tests, aligned to the Texas Grade 3 math TEKS and the STAAR reporting categories.** Most tests have 10 questions; the child sees the correct answer right after each miss, and the results screen lists the missed questions.
   | STAAR category | Test topics (TEKS) |
@@ -58,6 +64,7 @@ python3 -m http.server 8000
 | File | What it does |
 |---|---|
 | `index.html` | Page shell, iPhone home-screen tags |
+| `lessons.js` | The 26 skill lessons and their practice-question picker |
 | `questions.js` | Test question generators, tagged with their TEKS codes, and the mixed quiz / Daily Test builder |
 | `app.js` | App logic: flashcard decks, spaced repetition, rewards, screens |
 | `styles.css` | Kid-friendly look (big buttons, rounded font) |

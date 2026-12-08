@@ -3,7 +3,7 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.5.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
@@ -53,6 +53,8 @@ function defaultState() {
     days: {},       // "YYYY-MM-DD" -> { reviewed, newIntroduced, reviewDone, tests, goalDone }
     tests: [],      // { date, topic, score, total, secs }
     inProgress: null, // unfinished review quiz or daily test: { date, T } (resumes, so it can't be restarted for a better score)
+    skills: {},     // TEKS code -> { right, wrong, miss: [dates], learned: date the lesson was passed }
+    mistakes: [],   // recent missed questions: { d, teks, prompt, given, show }
     log: [],        // star history: { d: date, r: reason, n: stars (negative = cashed out) }
     prizes: [],     // in-person rewards to cash out: { id, name, cost }
     redemptions: [], // { date, name, cost }
@@ -102,6 +104,34 @@ function addStars(n, reason) {
   S.log.push({ d: today(), r: reason, n });
   if (S.log.length > 400) S.log = S.log.slice(-400);
 }
+/* ---- skills + mistakes (feed the Lessons screen) ---- */
+function skillRec(teks) {
+  if (!S.skills[teks]) S.skills[teks] = { right: 0, wrong: 0, miss: [], learned: null };
+  return S.skills[teks];
+}
+function recordAnswer(q, ok, given) {
+  if (!q.teks) return;
+  const sk = skillRec(q.teks);
+  if (ok) { sk.right++; return; }
+  sk.wrong++;
+  sk.miss.push(today());
+  if (sk.miss.length > 40) sk.miss = sk.miss.slice(-40);
+  S.mistakes.push({ d: today(), teks: q.teks, prompt: q.prompt, given: String(given), show: q.show });
+  if (S.mistakes.length > 25) S.mistakes = S.mistakes.slice(-25);
+}
+// Misses in the last 30 days that happened after the skill's lesson was last passed.
+function recentMisses(teks) {
+  const sk = S.skills[teks];
+  if (!sk) return 0;
+  const since = [addDays(today(), -30), sk.learned ? addDays(sk.learned, 1) : ""].sort().pop();
+  return sk.miss.filter((d) => d >= since).length;
+}
+function lessonsNeeded() {
+  return LESSONS.map((l) => ({ l, n: l.teks.reduce((a, t) => a + recentMisses(t), 0) }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n);
+}
+const lessonLearned = (l) => l.teks.some((t) => S.skills[t] && S.skills[t].learned);
 const starsSince = (ds) => S.log.filter((e) => e.n > 0 && e.d >= ds).reduce((a, e) => a + e.n, 0);
 /* ---- streak with free days: up to FREE_DAYS_PER_WEEK missed days per Monday–Sunday week don't break it ---- */
 function weekKey(ds) {
@@ -295,6 +325,14 @@ let input = "";  // keypad entry
 let locked = false; // ignore taps while feedback shows
 let gateOk = false; // grown-up PIN passed this visit
 let progressDeck = "mul";
+let L = null;   // open lesson: { lesson, screens, step }
+const LESSON_PASS = 4; // practice questions right (of 5) to check off a lesson
+function openLesson(id) {
+  const lesson = LESSON_BY_ID[id];
+  if (!lesson) return;
+  L = { lesson, screens: lesson.screens(), step: 0 };
+  go("lesson");
+}
 
 function go(v) {
   view = v;
@@ -347,7 +385,8 @@ const VIEWS = {
         <button class="tile blue" data-go="testPick"><span class="ti">📝</span><span>Take a Test</span></button>
         <button class="tile green" data-go="practicePick"><span class="ti">🔁</span><span>Practice Cards</span></button>
         <button class="tile yellow" data-go="rewards"><span class="ti">⭐</span><span>My Stars</span></button>
-        <button class="tile pink wide" data-go="progress"><span class="ti">📊</span><span>My Progress</span></button>
+        <button class="tile orange" data-go="lessons"><span class="ti">📚</span><span>Lessons</span>${lessonsNeeded().length ? `<span class="tile-badge">${lessonsNeeded().length}</span>` : ""}</button>
+        <button class="tile pink" data-go="progress"><span class="ti">📊</span><span>My Progress</span></button>
       </div>
       <button class="link" data-act="grownups">⚙️ Grown-ups</button>
     </div>`;
@@ -412,8 +451,8 @@ const VIEWS = {
     } else {
       answerArea = `<div class="answer-box"><span class="entry ${input ? "" : "empty"}">${input || "type your answer"}</span></div>${keypad()}`;
     }
-    const info = topicInfo(T.topic);
-    return `${header(`${info.icon} ${info.name}`, T.topic === "quiz" ? "home" : "testPick")}
+    const info = T.lesson ? { icon: LESSON_BY_ID[T.lesson].icon, name: "Try it!" } : topicInfo(T.topic);
+    return `${header(`${info.icon} ${info.name}`, T.lesson ? "lessons" : T.topic === "quiz" ? "home" : "testPick")}
       <div class="progress"><div style="width:${pct}%"></div></div>
       <div class="count">Question ${T.idx + 1} of ${T.qs.length}${T.exam ? " · answers shown at the end" : ""}${T.topic === "quiz" ? " · ½ ⭐ each" : ""}</div>
       ${T.deadline ? `<div class="timer-wrap"><span id="timer" class="timer ${T.deadline - Date.now() <= 300000 ? "low" : ""}">⏱ ${fmtClock(T.deadline - Date.now())}</span></div>` : ""}
@@ -422,6 +461,7 @@ const VIEWS = {
       ${answerArea}`;
   },
   testDone() {
+    if (T.lesson) return VIEWS.lessonDone();
     const pct = Math.round((T.correct / T.qs.length) * 100);
     const msg = pct === 100 ? "Perfect score! You're a math star! 🌟" : pct >= 80 ? "Awesome work! 💪" : pct >= 60 ? "Good job! Keep practicing! 👍" : "Nice try! Practice makes progress. 🌱";
     const missed = T.results.filter((r) => !r.ok && !r.unanswered);
@@ -439,7 +479,52 @@ const VIEWS = {
       }).join("")}</div>` : ""}
       ${T.deadline ? `<p class="note">⏱ Time used: ${fmtClock(used)} of ${TOPICS[T.topic].minutes}:00</p>` : ""}
       ${missed.length ? `<div class="card missed"><h2>Let's look at these again</h2>${missed.map((r) => `<div class="miss"><span class="you">You said ${esc(r.given)}</span><span>${esc(r.show)}</span></div>`).join("")}</div>` : ""}
+      ${missed.length ? `<button class="btn big lessons-cta" data-go="lessons">📚 Lessons for what I missed</button>` : ""}
       <div class="row">${T.points ? "" : `<button class="btn" data-test="${T.topic}">Try again</button>`}<button class="btn primary" data-go="home">Home</button></div>
+    </div>`;
+  },
+
+  /* ---- lessons ---- */
+  lessons() {
+    const need = lessonsNeeded();
+    const recent = S.mistakes.slice(-10).reverse();
+    const row = (l, extra = "") => `<button class="topic" data-lesson="${l.id}"><span class="ti">${l.icon}</span><span class="tn">${l.title}${extra ? `<small>${extra}</small>` : ""}</span>${lessonLearned(l) ? `<span class="best">✓</span>` : ""}</button>`;
+    return `${header("Lessons")}
+      <section class="card">
+        <h2>📌 Lessons for you</h2>
+        ${need.length
+          ? `<p class="muted">Based on questions you missed lately. Finish the lesson and get 4 of 5 practice questions right to check it off.</p><div class="topic-list">${need.slice(0, 6).map(({ l, n }) => row(l, `Missed ${n} time${n === 1 ? "" : "s"} lately`)).join("")}</div>`
+          : `<p class="empty-msg small">Nothing to fix right now! 🎉 When you miss a question, a lesson for it shows up here.</p>`}
+      </section>
+      ${recent.length ? `<section class="card">
+        <h2>🔁 Mistakes to review</h2>
+        ${recent.map((m) => { const l = lessonForTeks(m.teks); return `<details class="mistake"><summary><span>${esc(m.show)}</span><span class="muted">You said ${esc(m.given)} · ${niceDate(m.d)}</span></summary><div class="question small-q">${m.prompt}</div>${l ? `<button class="btn" data-lesson="${l.id}">${l.icon} Learn this</button>` : ""}</details>`; }).join("")}
+      </section>` : ""}
+      <section class="card">
+        <h2>📚 All lessons</h2>
+        ${CATEGORIES.map((c) => `<h3 class="cat-h">${c.name}</h3><div class="topic-list">${LESSONS.filter((l) => l.cat === c.id).map((l) => row(l)).join("")}</div>`).join("")}
+      </section>`;
+  },
+  lesson() {
+    const screens = L.screens;
+    const last = L.step === screens.length - 1;
+    return `${header(`${L.lesson.icon} Lesson`, "lessons")}
+      <h2 class="lesson-title">${L.lesson.title}</h2>
+      <div class="dots">${screens.map((_, i) => `<span class="${i === L.step ? "on" : ""}"></span>`).join("")}</div>
+      <section class="card lesson-card">${screens[L.step]}</section>
+      <div class="row"><button class="btn" data-act="lessonPrev" ${L.step === 0 ? "disabled" : ""}>‹ Back</button>
+      ${last ? `<button class="btn big primary" data-act="lessonPractice">Try it! ✏️</button>` : `<button class="btn big primary" data-act="lessonNext">Next ›</button>`}</div>`;
+  },
+  lessonDone() {
+    const l = LESSON_BY_ID[T.lesson], pass = T.correct >= LESSON_PASS;
+    const missed = T.results.filter((r) => !r.ok);
+    return `<div class="center-screen">
+      <div class="score-ring" style="--p:${Math.round((T.correct / T.qs.length) * 100)}"><span>${T.correct}/${T.qs.length}</span></div>
+      <h1 class="title">${pass ? `You learned it! ${l.icon}` : "Almost! Let's look again. 🌱"}</h1>
+      <p class="lead">${pass ? `<b>${l.title}</b> is checked off.` : `Get ${LESSON_PASS} of ${T.qs.length} right to check off this lesson.`}</p>
+      ${missed.length ? `<div class="card missed"><h2>Remember</h2>${missed.map((r) => `<div class="miss"><span class="you">You said ${esc(r.given)}</span><span>${esc(r.show)}</span></div>`).join("")}</div>` : ""}
+      <div class="row">${pass ? `<button class="btn" data-go="lessons">More lessons</button><button class="btn primary" data-go="home">Home</button>`
+        : `<button class="btn" data-lesson="${l.id}">Read the lesson again</button><button class="btn primary" data-act="lessonPractice">Try again</button>`}</div>
     </div>`;
   },
 
@@ -631,7 +716,13 @@ function submitReview() {
     sndWrong();
     flash.classList.add("wrong", "flipped");
     $("#backMsg").innerHTML = `You said ${esc(input)}. Remember this one!<br><button class="btn primary" data-act="reviewNext">Got it ›</button>`;
-    if (firstAttempt) { gradeCard(c, false); R.missed.add(c.id); save(); }
+    if (firstAttempt) {
+      gradeCard(c, false);
+      R.missed.add(c.id);
+      const teks = { mul: "3.4F", div: "3.4J" }[c.deck];
+      if (teks) recordAnswer({ teks, prompt: `<div class="eq">${c.q} = <span class="blank">?</span></div>`, show: `${c.q} = ${c.a}` }, false, input);
+      save();
+    }
     // Bring the card back a few cards later in this session.
     const pos = Math.min(R.queue.length, R.idx + 3);
     R.queue.splice(pos, 0, c);
@@ -716,7 +807,9 @@ function answerTest(given) {
   else ok = String(given) === String(q.answer);
   locked = true;
   const cat = q.teks ? topicOfTeks(q.teks) : 0;
-  T.results.push({ ok, given: Array.isArray(given) ? (given.join(", ") || "nothing") : String(given), show: q.show, cat, teks: q.teks });
+  const givenText = Array.isArray(given) ? (given.join(", ") || "nothing") : String(given);
+  T.results.push({ ok, given: givenText, show: q.show, cat, teks: q.teks });
+  if (!T.lesson) recordAnswer(q, ok, givenText);
   if (ok) T.correct++;
   // Move on and save in one step (T is S.inProgress.T for scored tests), so closing the app can't replay a question.
   T.idx++;
@@ -759,6 +852,14 @@ function topicOfTeks(teks) {
   return { 2: 1, 3: 1, 4: 2, 5: 2, 6: 3, 7: 3, 8: 4, 9: 4 }[strand] || 0;
 }
 function finishTest() {
+  if (T.lesson) {
+    if (T.correct >= LESSON_PASS) {
+      for (const t of LESSON_BY_ID[T.lesson].teks) skillRec(t).learned = today();
+      confetti(); sndWin();
+    }
+    save();
+    return render();
+  }
   const n = T.qs.length, pct = T.correct / n, d = dayRec();
   let earned = 0;
   if (T.topic === "quiz") {
@@ -837,6 +938,7 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (ds.practice) return startPractice(ds.practice);
+  if (ds.lesson) return openLesson(ds.lesson);
   if (ds.pdeck) { progressDeck = ds.pdeck; return render(); }
   if (ds.redeem) return redeemPrize(ds.redeem);
   if (ds.delprize) { S.prizes = S.prizes.filter((p) => p.id !== ds.delprize); save(); return render(); }
@@ -900,6 +1002,13 @@ function importData(fileObj) {
 }
 
 const ACTIONS = {
+  lessonNext() { if (L.step < L.screens.length - 1) { L.step++; render(); window.scrollTo(0, 0); } },
+  lessonPrev() { if (L.step > 0) { L.step--; render(); window.scrollTo(0, 0); } },
+  lessonPractice() {
+    const lesson = view === "lesson" ? L.lesson : LESSON_BY_ID[T.lesson]; // from the lesson, or "Try again" on its results
+    T = { topic: "lesson", lesson: lesson.id, exam: false, points: false, qs: lessonQuestions(lesson), idx: 0, correct: 0, results: [], picked: [], start: Date.now(), earned: 0, notes: [], deadline: null };
+    go("test");
+  },
   saveName() {
     const v = ($("#nameInput").value || "").trim();
     if (!v) { toast("Type your name first 🙂"); return; }
