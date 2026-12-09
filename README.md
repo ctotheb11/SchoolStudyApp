@@ -35,9 +35,22 @@ It is built like our other phone apps: a plain HTML/CSS/JavaScript web app (PWA)
   - An unfinished quiz or test is saved and resumes where it left off (the Daily Test timer keeps running), so it can't be restarted to dodge a bad start.
   - The streak counts days with a finished Daily Review. **2 free days per week** (Monday–Sunday, any days) can be missed without breaking it.
   - **My Stars** screen: balance, stars earned today / last 7 days / all-time, and how each star was earned.
-  - **Cash-out prizes:** in-person rewards with a star cost. The child taps **Cash out**, the stars are deducted, and they show a grown-up. Prizes can be added in the Grown-ups area.
+  - **Cash-out prizes (parent approval):** the child taps **Cash out** on a prize. The stars are held right away (so they can't be spent twice) and the request shows **"Pending parent approval"**. A grown-up opens the Grown-ups area and taps **Approve** (stars stay spent) or **Decline** (stars go back). The child can cancel a pending request to get the stars back. Approved/declined results show on the My Stars screen.
+    | Prize | Stars |
+    |---|---|
+    | 📱 New phone app | 100 |
+    | 🖨️ New 3D print | 150 |
+    | 🛝 1-Hour Park Pass | 200 |
+    | 🌳 2-Hour Park Pass | 250 |
+    | 🍬 Bag-o-Candy | 350 |
+    | 🧸 Fidget/Squishy | 500 |
+    | 🧋 Boba | 500 |
+    | 🍧 Bahama Bucks | 750 |
+    | 🍦 Fro-yo | 1,000 |
+    | 🎯 X-Zone | 5,000 |
+  - **School-test stars:** in the Grown-ups area, a parent can give 1–1,000 bonus stars for a test or grade at school, with a note ("Math unit test, 95%").
 - **My Progress:** a times-table mastery grid, a 14-day calendar and recent test scores.
-- **Grown-ups area** (optional 4-digit PIN): name, decks, cards per day, test length, sound, cash-out prizes and the history of prizes cashed out, backup and restore, version and update check.
+- **Grown-ups area** (4-digit PIN, asked **every time** the area is opened; leaving the area or switching away from the app locks it again): prize requests to approve or decline, school-test stars, name, decks, cards per day, test length, sound, the prize list and request history, backup and restore, version and update check. Until a PIN is set, a warning at the top asks for one.
 
 All data stays on the device (browser storage). There are no accounts and nothing is sent anywhere.
 

@@ -3,7 +3,7 @@
    When you change this file, bump APP_VERSION here AND in sw.js so phones pick up the update. */
 "use strict";
 
-const APP_VERSION = "1.6.0";
+const APP_VERSION = "1.7.0";
 const STORE_KEY = "mathstars.v1";
 // Days until a card comes back, by Leitner box (box 1 = tomorrow ... box 5 = two weeks).
 const INTERVALS = [0, 1, 2, 4, 7, 14];
@@ -56,8 +56,9 @@ function defaultState() {
     skills: {},     // TEKS code -> { right, wrong, miss: [dates], learned: date the lesson was passed }
     mistakes: [],   // recent missed questions: { d, teks, prompt, given, show }
     log: [],        // star history: { d: date, r: reason, n: stars (negative = cashed out) }
-    prizes: [],     // in-person rewards to cash out: { id, name, cost }
-    redemptions: [], // { date, name, cost }
+    prizes: DEFAULT_PRIZES.map((p) => ({ ...p })), // in-person rewards to cash out: { id, icon, name, cost }
+    prizesV17: true,
+    redemptions: [], // prize requests: { id, date, icon, name, cost, status: pending|approved|declined|canceled, decided }
     settings: {
       decks: { mul: true, div: true, add: false, sub: false },
       dailyCards: 20,
@@ -72,6 +73,7 @@ function defaultState() {
 function migrate(s) {
   const d = defaultState();
   if (!s || typeof s !== "object") return d;
+  const needPrizes = !s.prizesV17;
   for (const k of Object.keys(d)) if (!(k in s)) s[k] = d[k];
   s.settings = Object.assign({}, d.settings, s.settings);
   s.settings.decks = Object.assign({}, d.settings.decks, s.settings.decks);
@@ -82,8 +84,29 @@ function migrate(s) {
   else if (s.inProgress.T) s.inProgress = { [s.inProgress.T.topic]: s.inProgress };
   // v1.2: the two sample prizes from v1.0 are gone; real ones come from the family.
   s.prizes = (s.prizes || []).filter((p) => !["p1", "p2"].includes(p.id));
+  // v1.7: the family's prize list, and prize requests that wait for a grown-up
+  if (needPrizes) {
+    const have = new Set(s.prizes.map((p) => p.name.toLowerCase()));
+    s.prizes = [...DEFAULT_PRIZES.filter((p) => !have.has(p.name.toLowerCase())).map((p) => ({ ...p })), ...s.prizes];
+    s.prizes.sort((a, b) => a.cost - b.cost);
+    s.prizesV17 = true;
+  }
+  s.redemptions = (s.redemptions || []).map((r, i) => r.status ? r : { ...r, id: r.id || "r" + i, status: "approved", decided: r.date });
   return s;
 }
+const DEFAULT_PRIZES = [
+  { id: "app", icon: "📱", name: "New phone app", cost: 100 },
+  { id: "print3d", icon: "🖨️", name: "New 3D print", cost: 150 },
+  { id: "park1", icon: "🛝", name: "1-Hour Park Pass", cost: 200 },
+  { id: "park2", icon: "🌳", name: "2-Hour Park Pass", cost: 250 },
+  { id: "candy", icon: "🍬", name: "Bag-o-Candy", cost: 350 },
+  { id: "fidget", icon: "🧸", name: "Fidget/Squishy", cost: 500 },
+  { id: "boba", icon: "🧋", name: "Boba", cost: 500 },
+  { id: "bahama", icon: "🍧", name: "Bahama Bucks", cost: 750 },
+  { id: "froyo", icon: "🍦", name: "Fro-yo", cost: 1000 },
+  { id: "xzone", icon: "🎯", name: "X-Zone", cost: 5000 },
+];
+const pendingRequests = () => S.redemptions.filter((r) => r.status === "pending");
 function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
@@ -154,7 +177,7 @@ function lessonsNeeded() {
     .sort((a, b) => b.n - a.n);
 }
 const lessonLearned = (l) => l.teks.some((t) => S.skills[t] && S.skills[t].learned);
-const starsSince = (ds) => S.log.filter((e) => e.n > 0 && e.d >= ds).reduce((a, e) => a + e.n, 0);
+const starsSince = (ds) => S.log.filter((e) => e.n > 0 && !e.back && e.d >= ds).reduce((a, e) => a + e.n, 0);
 /* ---- streak with free days: up to FREE_DAYS_PER_WEEK missed days per Monday–Sunday week don't break it ---- */
 function weekKey(ds) {
   const [y, m, d] = ds.split("-").map(Number);
@@ -357,6 +380,9 @@ function openLesson(id) {
 }
 
 function go(v) {
+  // The grown-ups area needs the PIN every time: leaving it locks it again.
+  if (v !== "grownups") gateOk = false;
+  if (v === "grownups" && S.settings.pin && !gateOk) v = "gate";
   view = v;
   input = "";
   locked = false;
@@ -408,11 +434,11 @@ const VIEWS = {
           : `<button class="tile purple" data-act="startReview"><span class="ti">🃏</span><span>${resumeQuiz ? "Finish Review Quiz" : "Daily Review"}</span></button>`}
         <button class="tile blue" data-go="testPick"><span class="ti">📝</span><span>Take a Test</span></button>
         <button class="tile green" data-go="practicePick"><span class="ti">🔁</span><span>Practice Cards</span></button>
-        <button class="tile yellow" data-go="rewards"><span class="ti">⭐</span><span>My Stars</span></button>
+        <button class="tile yellow" data-go="rewards"><span class="ti">⭐</span><span>My Stars</span>${pendingRequests().length ? `<small class="tile-sub">⏳ prize waiting</small>` : ""}</button>
         <button class="tile orange" data-go="lessons"><span class="ti">📚</span><span>Lessons</span>${lessonsNeeded().length ? `<span class="tile-badge">${lessonsNeeded().length}</span>` : ""}</button>
         <button class="tile pink" data-go="progress"><span class="ti">📊</span><span>My Progress</span></button>
       </div>
-      <button class="link" data-act="grownups">⚙️ Grown-ups</button>
+      <button class="link" data-act="grownups">⚙️ Grown-ups${pendingRequests().length ? ` · <b class="waiting">${pendingRequests().length} prize request${pendingRequests().length > 1 ? "s" : ""}</b>` : ""}</button>
     </div>`;
   },
 
@@ -578,8 +604,15 @@ const VIEWS = {
     const t = today();
     const weekStart = addDays(t, -6);
     const prizes = S.prizes.length
-      ? `<div class="prizes">${S.prizes.map((p) => `<div class="prize"><div><b>🎁 ${esc(p.name)}</b><div class="bar-mini"><div style="width:${Math.min(100, (S.stars / p.cost) * 100)}%"></div></div><small>⭐ ${fmtNum(Math.min(S.stars, p.cost))} / ${fmtNum(p.cost)}</small></div><button class="btn ${S.stars >= p.cost ? "primary" : ""}" data-redeem="${p.id}" ${S.stars >= p.cost ? "" : "disabled"}>Cash out</button></div>`).join("")}</div>`
+      ? `<div class="prizes">${S.prizes.map((p) => `<div class="prize"><span class="picon">${p.icon || "🎁"}</span><div><b>${esc(p.name)}</b><div class="bar-mini"><div style="width:${Math.min(100, (S.stars / p.cost) * 100)}%"></div></div><small>⭐ ${fmtNum(Math.min(S.stars, p.cost))} / ${fmtNum(p.cost)}</small></div><button class="btn ${S.stars >= p.cost ? "primary" : ""}" data-redeem="${p.id}" ${S.stars >= p.cost ? "" : "disabled"}>Cash out</button></div>`).join("")}</div>`
       : `<p class="empty-msg small">🎁 Real prizes are coming soon! Keep earning stars so you're ready to cash them out.</p>`;
+    const pend = pendingRequests();
+    const decided = S.redemptions.filter((r) => r.status === "approved" || r.status === "declined").slice(-5).reverse();
+    const requests = pend.length || decided.length ? `<section class="card">
+        <h2>🎁 My prize requests</h2>
+        ${pend.map((r) => `<div class="request pending"><span class="picon">${r.icon || "🎁"}</span><div><b>${esc(r.name)}</b><small>⏳ Pending parent approval · ⭐ ${fmtNum(r.cost)} on hold</small></div><button class="btn small" data-cancelreq="${r.id}">Cancel</button></div>`).join("")}
+        ${decided.map((r) => `<div class="request ${r.status}"><span class="picon">${r.icon || "🎁"}</span><div><b>${esc(r.name)}</b><small>${r.status === "approved" ? "✅ Approved! Enjoy it!" : `❌ Not this time. ⭐ ${fmtNum(r.cost)} given back`} · ${niceDate(r.decided || r.date)}</small></div></div>`).join("")}
+      </section>` : "";
     const recent = S.log.slice(-15).reverse();
     return `${header("My Stars")}
       <section class="card star-total">
@@ -591,13 +624,15 @@ const VIEWS = {
           <div class="stat"><b>${fmtNum(S.lifetimeStars)}</b><small>earned all-time</small></div>
         </div>
       </section>
+      ${requests}
       <section class="card">
         <h2>🎁 Cash-out prizes</h2>
+        <p class="muted">Pick a prize and a grown-up will say yes or no. Your stars are held while you wait, and you get them back if the answer is no.</p>
         ${prizes}
       </section>
       <section class="card">
         <h2>How I earned stars</h2>
-        ${recent.length ? `<div class="tlist">${recent.map((e) => `<div class="trow"><span>${esc(e.r || "Stars")}</span><span class="muted">${niceDate(e.d)}</span><b class="${e.n < 0 ? "neg" : ""}">${e.n > 0 ? "+" : ""}${e.n} ⭐</b></div>`).join("")}</div>` : `<p class="muted">Finish a daily review or a test to start earning stars!</p>`}
+        ${recent.length ? `<div class="tlist">${recent.map((e) => `<div class="trow"><span>${esc(e.r || "Stars")}</span><span class="muted">${niceDate(e.d)}</span><b class="${e.n < 0 ? "neg" : ""}">${e.n ? `${e.n > 0 ? "+" : ""}${fmtNum(e.n)} ⭐` : "🎉"}</b></div>`).join("")}</div>` : `<p class="muted">Finish a daily review or a test to start earning stars!</p>`}
       </section>
       <section class="card">
         <h2>Ways to earn</h2>
@@ -606,6 +641,7 @@ const VIEWS = {
           <div>🏫 Daily Test (50 questions, 30 minutes): <b>+1</b> per right answer, up to <b>50</b> a day</div>
           <div>🔥 Streak bonus: <b>+15</b> at 3 days, <b>+30</b> at 7, <b>+50</b> at 14, <b>+100</b> at 30. You get ${FREE_DAYS_PER_WEEK} free days a week that don't break your streak.</div>
           <div>🔁 Retakes: take the quiz or the Daily Test again with <b>all new questions</b>. Only your <b>best score of the day</b> counts. Beat it and you get just the difference; a lower score doesn't take any stars away.</div>
+          <div>📝 School tests: a grown-up can give you bonus stars for a good test at school!</div>
           <div>🃏 Flashcards and practice tests don't earn stars, but they make you better at the Daily Test!</div>
         </div>
       </section>`;
@@ -668,7 +704,20 @@ const VIEWS = {
     const st = S.settings;
     const deckToggles = Object.entries(DECKS).map(([k, d]) => `<label class="toggle"><input type="checkbox" data-deck="${k}" ${st.decks[k] ? "checked" : ""}><span>${d.emoji} ${d.name} facts</span></label>`).join("");
     const sel = (id, vals, cur, suffix = "") => `<select id="${id}">${vals.map((v) => `<option value="${v}" ${v === cur ? "selected" : ""}>${v}${suffix}</option>`).join("")}</select>`;
+    const pend = pendingRequests();
     return `${header("Grown-ups")}
+      ${st.pin ? "" : `<section class="card warn"><b>🔒 Set a PIN</b> (at the bottom of this page). Without one, your child can open this area and approve their own prizes.</section>`}
+      <section class="card form">
+        <h2>Prize requests ${pend.length ? `<span class="count">${pend.length}</span>` : ""}</h2>
+        ${pend.length ? pend.map((r) => `<div class="request pending"><span class="picon">${r.icon || "🎁"}</span><div><b>${esc(r.name)}</b><small>⭐ ${fmtNum(r.cost)} · asked ${niceDate(r.date)}</small></div><div class="req-btns"><button class="btn small primary" data-approve="${r.id}">Approve</button><button class="btn small" data-decline="${r.id}">Decline</button></div></div>`).join("") : `<p class="muted">No prizes waiting for approval.</p>`}
+        <p class="muted small">Approving keeps the stars spent. Declining gives the stars back.</p>
+      </section>
+      <section class="card form">
+        <h2>Stars for a school test</h2>
+        <p class="muted">Give bonus stars for a test or a good grade at school. They show up in "How I earned stars".</p>
+        <label class="field"><span>What for</span><input id="schoolWhat" maxlength="40" placeholder="e.g. Math unit test, 95%"></label>
+        <div class="prize-add"><input id="schoolStars" type="number" inputmode="numeric" min="1" max="1000" placeholder="Stars"><button class="btn primary" data-act="awardSchool">Give stars</button></div>
+      </section>
       <section class="card form">
         <h2>Learner</h2>
         <label class="field"><span>Name</span><input id="setName" maxlength="20" value="${esc(S.name)}"></label>
@@ -685,14 +734,14 @@ const VIEWS = {
       </section>
       <section class="card form">
         <h2>Cash-out prizes</h2>
-        <p class="muted">In-person rewards your child can cash stars out for. As a guide, a full day (review + a test + goal bonus) earns about 35–50 stars.</p>
-        ${S.prizes.map((p) => `<div class="prize-edit"><span>🎁 ${esc(p.name)} · ⭐ ${p.cost}</span><button class="btn small" data-delprize="${p.id}">Remove</button></div>`).join("") || `<p class="muted">No prizes yet.</p>`}
+        <p class="muted">In-person rewards your child can cash stars out for. As a guide, a perfect day earns up to 55 stars (5 from the quiz + 50 from the Daily Test), plus streak bonuses and any school-test stars you give.</p>
+        ${S.prizes.map((p) => `<div class="prize-edit"><span>${p.icon || "🎁"} ${esc(p.name)} · ⭐ ${fmtNum(p.cost)}</span><button class="btn small" data-delprize="${p.id}">Remove</button></div>`).join("") || `<p class="muted">No prizes yet.</p>`}
         <div class="prize-add"><input id="prizeName" maxlength="40" placeholder="Prize, e.g. Ice cream trip"><input id="prizeCost" type="number" inputmode="numeric" min="1" max="9999" placeholder="Stars"><button class="btn" data-act="addPrize">Add</button></div>
-        ${S.redemptions.length ? `<h3>Prizes earned</h3>${S.redemptions.slice().reverse().slice(0, 10).map((r) => `<div class="trow"><span>🎁 ${esc(r.name)}</span><span class="muted">${niceDate(r.date)}</span><b>⭐ ${r.cost}</b></div>`).join("")}` : ""}
+        ${S.redemptions.some((r) => r.status !== "pending") ? `<h3>Request history</h3>${S.redemptions.filter((r) => r.status !== "pending").slice().reverse().slice(0, 15).map((r) => `<div class="trow"><span>${r.icon || "🎁"} ${esc(r.name)}</span><span class="muted">${{ approved: "✅", declined: "❌", canceled: "↩️" }[r.status] || ""} ${niceDate(r.decided || r.date)}</span><b>⭐ ${fmtNum(r.cost)}</b></div>`).join("")}` : ""}
       </section>
       <section class="card form">
         <h2>PIN</h2>
-        <p class="muted">${st.pin ? "A PIN is set for this area." : "Add a 4-digit PIN so only grown-ups can change settings and prizes."}</p>
+        <p class="muted">${st.pin ? "A PIN is set. It's asked for every time this area is opened." : "Add a 4-digit PIN so only grown-ups can approve prizes, give stars and change settings."}</p>
         <div class="prize-add"><input id="pinNew" type="password" inputmode="numeric" maxlength="4" placeholder="New 4-digit PIN"><button class="btn" data-act="setPin">${st.pin ? "Change" : "Set"} PIN</button>${st.pin ? `<button class="btn" data-act="clearPin">Remove</button>` : ""}</div>
       </section>
       <section class="card form">
@@ -981,7 +1030,12 @@ document.addEventListener("click", (e) => {
   if (ds.lesson) return openLesson(ds.lesson);
   if (ds.pdeck) { progressDeck = ds.pdeck; return render(); }
   if (ds.redeem) return redeemPrize(ds.redeem);
-  if (ds.delprize) { S.prizes = S.prizes.filter((p) => p.id !== ds.delprize); save(); return render(); }
+  if (ds.cancelreq) return cancelRequest(ds.cancelreq);
+  if (ds.delprize || ds.approve || ds.decline) {
+    if (view !== "grownups" || (S.settings.pin && !gateOk)) return go("grownups"); // PIN check
+    if (ds.delprize) { S.prizes = S.prizes.filter((p) => p.id !== ds.delprize); save(); return render(); }
+    return decideRequest(ds.approve || ds.decline, !!ds.approve);
+  }
   const act = ds.act;
   if (act && ACTIONS[act]) ACTIONS[act](t);
 });
@@ -1000,16 +1054,34 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Enter") handleKey("ok");
 });
 
+// Child asks for a prize: the stars are held (taken off) right away so they can't be spent twice,
+// and the request waits for a grown-up. Declined or canceled requests give the stars back.
 function redeemPrize(id) {
   const p = S.prizes.find((x) => x.id === id);
   if (!p || S.stars < p.cost) return;
-  if (!confirm(`Cash out ${p.cost} stars for "${p.name}"? Show a grown-up after!`)) return;
+  if (!confirm(`Ask for "${p.name}" for ${fmtNum(p.cost)} stars?\n\nA grown-up will approve it. Your stars are held until then.`)) return;
   S.stars -= p.cost;
-  S.redemptions.push({ date: today(), name: p.name, cost: p.cost });
-  S.log.push({ d: today(), r: `🎁 Cashed out: ${p.name}`, n: -p.cost });
+  S.redemptions.push({ id: "r" + Date.now(), date: today(), icon: p.icon || "🎁", name: p.name, cost: p.cost, status: "pending" });
+  S.log.push({ d: today(), r: `⏳ Asked for: ${p.name}`, n: -p.cost });
   save(); sndWin(); confetti();
-  toast(`🎁 <b>${esc(p.name)}</b>! Go show a grown-up!`, 6000);
+  toast(`⏳ <b>${esc(p.name)}</b>: pending parent approval. Go tell a grown-up!`, 6000);
   render();
+}
+function cancelRequest(id) {
+  const r = S.redemptions.find((x) => x.id === id && x.status === "pending");
+  if (!r || !confirm(`Cancel your request for "${r.name}"? You'll get your ${fmtNum(r.cost)} stars back.`)) return;
+  r.status = "canceled"; r.decided = today();
+  S.stars += r.cost;
+  S.log.push({ d: today(), r: `↩️ Canceled: ${r.name} (stars back)`, n: r.cost, back: true });
+  save(); render();
+}
+function decideRequest(id, approve) {
+  const r = S.redemptions.find((x) => x.id === id && x.status === "pending");
+  if (!r) return;
+  r.status = approve ? "approved" : "declined"; r.decided = today();
+  if (approve) { S.log.push({ d: today(), r: `✅ Prize approved: ${r.name}`, n: 0 }); toast(`✅ Approved: ${esc(r.name)}`); }
+  else { S.stars += r.cost; S.log.push({ d: today(), r: `❌ Prize declined: ${r.name} (stars back)`, n: r.cost, back: true }); toast(`Declined. ${fmtNum(r.cost)} stars given back.`); }
+  save(); render();
 }
 function exportData() {
   const blob = new Blob([JSON.stringify({ app: "MathStars", exported: new Date().toISOString(), data: S }, null, 1)], { type: "application/json" });
@@ -1078,7 +1150,14 @@ const ACTIONS = {
   nextCard() { if (P.idx >= P.cards.length - 1) return go("practicePick"); P.idx++; P.flipped = false; render(); },
   prevCard() { if (P.idx > 0) { P.idx--; P.flipped = false; render(); } },
   shuffleCards() { shuffle(P.cards); P.idx = 0; P.flipped = false; render(); },
-  grownups() { if (S.settings.pin && !gateOk) go("gate"); else go("grownups"); },
+  grownups() { go("grownups"); },
+  awardSchool() {
+    if (view !== "grownups" || (S.settings.pin && !gateOk)) return go("grownups");
+    const what = $("#schoolWhat").value.trim(), n = Math.round(Number($("#schoolStars").value));
+    if (!(n > 0 && n <= 1000)) { toast("Enter 1 to 1,000 stars."); return; }
+    addStars(n, `📝 School test${what ? ": " + what.slice(0, 40) : ""}`);
+    save(); toast(`+${fmtNum(n)} ⭐ given for the school test!`); render();
+  },
   saveSettings() {
     const st = S.settings;
     const name = $("#setName").value.trim();
@@ -1096,7 +1175,8 @@ const ACTIONS = {
   addPrize() {
     const name = $("#prizeName").value.trim(), cost = Math.round(Number($("#prizeCost").value));
     if (!name || !(cost > 0)) { toast("Enter a prize name and a star cost."); return; }
-    S.prizes.push({ id: "p" + Date.now(), name: name.slice(0, 40), cost: Math.min(cost, 9999) });
+    S.prizes.push({ id: "p" + Date.now(), icon: "🎁", name: name.slice(0, 40), cost: Math.min(cost, 9999) });
+    S.prizes.sort((a, b) => a.cost - b.cost);
     save(); render();
   },
   setPin() {
@@ -1138,6 +1218,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 // New day while the app stayed open? Re-render the home screen when it comes back.
 let lastDay = today();
 document.addEventListener("visibilitychange", () => {
+  // Switching away from the app locks the grown-ups area.
+  if (document.visibilityState === "hidden" && (view === "grownups" || view === "gate")) go("home");
   if (document.visibilityState === "visible" && today() !== lastDay) { lastDay = today(); if (view === "home") render(); }
 });
 
